@@ -1,2 +1,1 @@
-// TODO: Phase 3 — Hook Currency
-export {};
+export { useCurrency } from '../context/CurrencyContext';

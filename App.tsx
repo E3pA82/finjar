@@ -5,31 +5,28 @@ import {
   Text,
   View,
   ScrollView,
-  ActivityIndicator,
+  TouchableOpacity,
 } from 'react-native';
-import { formatCurrency, formatDate, formatPercentage, truncateText, getDateRangeForPeriod } from './src/utils/formatters';
+import { CurrencyProvider, useCurrency } from './src/context/CurrencyContext';
 import {
-  isValidEmail,
-  isValidPassword,
-  isValidPercentage,
-  isValidAmount,
-  validateAccountForm,
-  validateTransactionForm,
-  validateLoginForm,
-  validateRegisterForm,
-} from './src/utils/validators';
-import { CURRENCIES } from './src/utils/currencies';
-import { HARV_EKER_DEFAULTS, ACCOUNT_ICONS, ACCOUNT_COLORS } from './src/utils/constants';
+  getAllCurrencies,
+  getCurrencyByCode,
+  getDefaultCurrency,
+  formatAmount,
+  searchCurrencies,
+} from './src/services/currencyService';
 
-interface TestResult {
-  name: string;
-  status: 'pass' | 'fail';
-  detail: string;
-}
+function CurrencyTests() {
+  const { currency, setCurrency, formatAmount: ctxFormat } = useCurrency();
 
-export default function App(): JSX.Element {
-  const [status, setStatus] = useState<'loading' | 'done'>('loading');
+  interface TestResult {
+    name: string;
+    status: 'pass' | 'fail';
+    detail: string;
+  }
+
   const [tests, setTests] = useState<TestResult[]>([]);
+  const [selectedDemo, setSelectedDemo] = useState<string>('MGA');
 
   useEffect(() => {
     runTests();
@@ -38,258 +35,137 @@ export default function App(): JSX.Element {
   function runTests() {
     const results: TestResult[] = [];
 
-    // --- FORMATTERS ---
-
-    // Test 1: formatCurrency MGA
-    const mga = formatCurrency(1500000, 'MGA');
+    // Test 1: getAllCurrencies
+    const all = getAllCurrencies();
     results.push({
-      name: 'formatCurrency MGA',
-      status: mga === '1 500 000 Ar' ? 'pass' : 'fail',
-      detail: `"${mga}" (attendu: "1 500 000 Ar")`,
+      name: 'getAllCurrencies',
+      status: all.length >= 14 ? 'pass' : 'fail',
+      detail: `${all.length} devises chargées`,
     });
 
-    // Test 2: formatCurrency EUR
-    const eur = formatCurrency(2500, 'EUR');
+    // Test 2: MGA en premier
     results.push({
-      name: 'formatCurrency EUR',
-      status: eur === '2 500 €' ? 'pass' : 'fail',
-      detail: `"${eur}" (attendu: "2 500 €")`,
+      name: 'MGA en premier',
+      status: all[0].code === 'MGA' ? 'pass' : 'fail',
+      detail: `Première: ${all[0].code} (${all[0].name})`,
     });
 
-    // Test 3: formatCurrency USD
-    const usd = formatCurrency(1234, 'USD');
+    // Test 3: getDefaultCurrency
+    const def = getDefaultCurrency();
     results.push({
-      name: 'formatCurrency USD',
-      status: usd === '$1 234' ? 'pass' : 'fail',
-      detail: `"${usd}" (attendu: "$1 234")`,
+      name: 'getDefaultCurrency',
+      status: def.code === 'MGA' && def.symbol === 'Ar' ? 'pass' : 'fail',
+      detail: `${def.code} - ${def.symbol} - ${def.name}`,
     });
 
-    // Test 4: formatCurrency négatif
-    const neg = formatCurrency(-50000, 'MGA');
+    // Test 4: getCurrencyByCode
+    const eur = getCurrencyByCode('EUR');
     results.push({
-      name: 'formatCurrency négatif',
-      status: neg === '-50 000 Ar' ? 'pass' : 'fail',
-      detail: `"${neg}" (attendu: "-50 000 Ar")`,
+      name: 'getCurrencyByCode EUR',
+      status: eur.code === 'EUR' && eur.symbol === '€' ? 'pass' : 'fail',
+      detail: `${eur.code} - ${eur.symbol} - ${eur.name}`,
     });
 
-    // Test 5: formatDate medium
-    const dateMed = formatDate('2025-01-15', 'medium');
+    // Test 5: getCurrencyByCode case insensitive
+    const usd = getCurrencyByCode('usd');
     results.push({
-      name: 'formatDate medium',
-      status: dateMed === '15 Janvier 2025' ? 'pass' : 'fail',
-      detail: `"${dateMed}" (attendu: "15 Janvier 2025")`,
+      name: 'getCurrencyByCode (case)',
+      status: usd.code === 'USD' ? 'pass' : 'fail',
+      detail: `"usd" → ${usd.code}`,
     });
 
-    // Test 6: formatDate short
-    const dateShort = formatDate('2025-01-15', 'short');
+    // Test 6: getCurrencyByCode fallback
+    const unknown = getCurrencyByCode('FAKE');
     results.push({
-      name: 'formatDate short',
-      status: dateShort === '15/01/2025' ? 'pass' : 'fail',
-      detail: `"${dateShort}" (attendu: "15/01/2025")`,
+      name: 'getCurrencyByCode (fallback)',
+      status: unknown.code === 'MGA' ? 'pass' : 'fail',
+      detail: `"FAKE" → ${unknown.code} (fallback MGA)`,
     });
 
-    // Test 7: formatDate relative (aujourd'hui)
-    const today = new Date().toISOString().split('T')[0];
-    const dateRel = formatDate(today, 'relative');
+    // Test 7: formatAmount MGA
+    const fmtMga = formatAmount(1500000, 'MGA');
     results.push({
-      name: 'formatDate relative',
-      status: dateRel === "Aujourd'hui" ? 'pass' : 'fail',
-      detail: `"${dateRel}" (attendu: "Aujourd'hui")`,
+      name: 'formatAmount MGA',
+      status: fmtMga === '1 500 000 Ar' ? 'pass' : 'fail',
+      detail: `${fmtMga}`,
     });
 
-    // Test 8: formatPercentage
-    const pct1 = formatPercentage(55);
-    const pct2 = formatPercentage(10.5);
+    // Test 8: formatAmount EUR
+    const fmtEur = formatAmount(2500, 'EUR');
     results.push({
-      name: 'formatPercentage',
-      status: pct1 === '55%' && pct2 === '10.5%' ? 'pass' : 'fail',
-      detail: `"${pct1}", "${pct2}"`,
+      name: 'formatAmount EUR',
+      status: fmtEur === '2 500 €' ? 'pass' : 'fail',
+      detail: `${fmtEur}`,
     });
 
-    // Test 9: truncateText
-    const trunc = truncateText('Ceci est un texte très long pour tester', 20);
+    // Test 9: formatAmount USD
+    const fmtUsd = formatAmount(1234, 'USD');
     results.push({
-      name: 'truncateText',
-      status: trunc.length <= 20 && trunc.endsWith('...') ? 'pass' : 'fail',
-      detail: `"${trunc}" (max 20)`,
+      name: 'formatAmount USD',
+      status: fmtUsd === '$1 234' ? 'pass' : 'fail',
+      detail: `${fmtUsd}`,
     });
 
-    // Test 10: getDateRangeForPeriod
-    const range = getDateRangeForPeriod('30d');
+    // Test 10: formatAmount négatif
+    const fmtNeg = formatAmount(-75000, 'MGA');
     results.push({
-      name: 'getDateRangeForPeriod',
-      status: range.startDate < range.endDate ? 'pass' : 'fail',
-      detail: `${range.startDate} → ${range.endDate}`,
+      name: 'formatAmount négatif',
+      status: fmtNeg === '-75 000 Ar' ? 'pass' : 'fail',
+      detail: `${fmtNeg}`,
     });
 
-    // --- VALIDATORS ---
-
-    // Test 11: isValidEmail
+    // Test 11: formatAmount GBP
+    const fmtGbp = formatAmount(999, 'GBP');
     results.push({
-      name: 'isValidEmail',
-      status:
-        isValidEmail('test@mail.com') === true &&
-        isValidEmail('invalid') === false &&
-        isValidEmail('') === false
-          ? 'pass'
-          : 'fail',
-      detail: 'test@mail.com=true, invalid=false, ""=false',
+      name: 'formatAmount GBP',
+      status: fmtGbp === '£999' ? 'pass' : 'fail',
+      detail: `${fmtGbp}`,
     });
 
-    // Test 12: isValidPassword
+    // Test 12: formatAmount XOF
+    const fmtXof = formatAmount(50000, 'XOF');
     results.push({
-      name: 'isValidPassword',
-      status:
-        isValidPassword('123456') === true &&
-        isValidPassword('12345') === false &&
-        isValidPassword('') === false
-          ? 'pass'
-          : 'fail',
-      detail: '123456=true, 12345=false, ""=false',
+      name: 'formatAmount XOF',
+      status: fmtXof === '50 000 FCFA' ? 'pass' : 'fail',
+      detail: `${fmtXof}`,
     });
 
-    // Test 13: isValidPercentage
+    // Test 13: searchCurrencies
+    const searchFranc = searchCurrencies('franc');
     results.push({
-      name: 'isValidPercentage',
-      status:
-        isValidPercentage(55) === true &&
-        isValidPercentage(0) === false &&
-        isValidPercentage(101) === false
-          ? 'pass'
-          : 'fail',
-      detail: '55=true, 0=false, 101=false',
+      name: 'searchCurrencies "franc"',
+      status: searchFranc.length >= 3 ? 'pass' : 'fail',
+      detail: `${searchFranc.length} résultats: ${searchFranc.map((c) => c.code).join(', ')}`,
     });
 
-    // Test 14: isValidAmount
+    // Test 14: searchCurrencies vide
+    const searchEmpty = searchCurrencies('');
     results.push({
-      name: 'isValidAmount',
-      status:
-        isValidAmount(100) === true &&
-        isValidAmount(0) === false &&
-        isValidAmount(-5) === false
-          ? 'pass'
-          : 'fail',
-      detail: '100=true, 0=false, -5=false',
+      name: 'searchCurrencies vide',
+      status: searchEmpty.length === getAllCurrencies().length ? 'pass' : 'fail',
+      detail: `${searchEmpty.length} résultats (toutes)`,
     });
 
-    // Test 15: validateAccountForm valid
-    const accValid = validateAccountForm({
-      name: 'NEC',
-      type: 'percentage',
-      percentage: 55,
-    });
+    // Test 15: Context currency
     results.push({
-      name: 'validateAccountForm (valid)',
-      status: accValid.valid === true ? 'pass' : 'fail',
-      detail: `valid: ${accValid.valid}, errors: ${Object.keys(accValid.errors).length}`,
+      name: 'Context currency',
+      status: currency.code === 'MGA' ? 'pass' : 'fail',
+      detail: `Context: ${currency.code} - ${currency.symbol}`,
     });
 
-    // Test 16: validateAccountForm invalid
-    const accInvalid = validateAccountForm({
-      name: '',
-      type: 'percentage',
-      percentage: 0,
-    });
+    // Test 16: Context formatAmount
+    const ctxFmt = ctxFormat(300000);
     results.push({
-      name: 'validateAccountForm (invalid)',
-      status:
-        accInvalid.valid === false &&
-        accInvalid.errors.name !== undefined &&
-        accInvalid.errors.percentage !== undefined
-          ? 'pass'
-          : 'fail',
-      detail: `Erreurs: ${Object.keys(accInvalid.errors).join(', ')}`,
-    });
-
-    // Test 17: validateTransactionForm valid
-    const transValid = validateTransactionForm({
-      type: 'income',
-      amount: 500000,
-      reason: 'Salaire',
-      date: '2025-01-15',
-      accountId: 'some-id',
-    });
-    results.push({
-      name: 'validateTransactionForm (valid)',
-      status: transValid.valid === true ? 'pass' : 'fail',
-      detail: `valid: ${transValid.valid}`,
-    });
-
-    // Test 18: validateTransactionForm invalid
-    const transInvalid = validateTransactionForm({
-      type: 'income',
-      amount: 0,
-      reason: '',
-      date: '',
-    });
-    results.push({
-      name: 'validateTransactionForm (invalid)',
-      status:
-        transInvalid.valid === false &&
-        transInvalid.errors.amount !== undefined &&
-        transInvalid.errors.reason !== undefined
-          ? 'pass'
-          : 'fail',
-      detail: `Erreurs: ${Object.keys(transInvalid.errors).join(', ')}`,
-    });
-
-    // Test 19: validateRegisterForm
-    const regValid = validateRegisterForm({
-      username: 'John',
-      email: 'john@test.com',
-      password: '123456',
-      confirmPassword: '123456',
-    });
-    const regInvalid = validateRegisterForm({
-      username: 'J',
-      email: 'bad',
-      password: '123',
-      confirmPassword: '456',
-    });
-    results.push({
-      name: 'validateRegisterForm',
-      status:
-        regValid.valid === true &&
-        regInvalid.valid === false &&
-        Object.keys(regInvalid.errors).length === 4
-          ? 'pass'
-          : 'fail',
-      detail: `valid OK, invalid errors: ${Object.keys(regInvalid.errors).join(', ')}`,
-    });
-
-    // --- CONSTANTS ---
-
-    // Test 20: Constants chargées
-    results.push({
-      name: 'Constants',
-      status:
-        HARV_EKER_DEFAULTS.length === 6 &&
-        ACCOUNT_ICONS.length >= 20 &&
-        ACCOUNT_COLORS.length >= 10 &&
-        CURRENCIES.length >= 14
-          ? 'pass'
-          : 'fail',
-      detail: `Eker: ${HARV_EKER_DEFAULTS.length}, Icons: ${ACCOUNT_ICONS.length}, Colors: ${ACCOUNT_COLORS.length}, Devises: ${CURRENCIES.length}`,
-    });
-
-    // Test 21: Harv Eker total = 100%
-    const totalPct = HARV_EKER_DEFAULTS.reduce((s, a) => s + a.percentage, 0);
-    results.push({
-      name: 'Harv Eker total = 100%',
-      status: totalPct === 100 ? 'pass' : 'fail',
-      detail: `Total: ${totalPct}%`,
-    });
-
-    // Test 22: MGA en premier dans les devises
-    results.push({
-      name: 'MGA première devise',
-      status: CURRENCIES[0].code === 'MGA' ? 'pass' : 'fail',
-      detail: `Première devise: ${CURRENCIES[0].code} ${CURRENCIES[0].symbol}`,
+      name: 'Context formatAmount',
+      status: ctxFmt === '300 000 Ar' ? 'pass' : 'fail',
+      detail: `${ctxFmt}`,
     });
 
     setTests(results);
-    setStatus('done');
   }
+
+  const demoCurrencies = ['MGA', 'EUR', 'USD', 'GBP', 'XOF'];
+  const demoAmount = 1500000;
 
   const passCount = tests.filter((t) => t.status === 'pass').length;
   const failCount = tests.filter((t) => t.status === 'fail').length;
@@ -298,52 +174,194 @@ export default function App(): JSX.Element {
     <View style={styles.container}>
       <StatusBar style="light" />
       <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test Utilitaires & Constantes</Text>
+      <Text style={styles.subtitle}>Test Service de Devises</Text>
 
-      {status === 'loading' ? (
-        <ActivityIndicator color="#6366F1" size="large" />
-      ) : (
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-          <View style={styles.summary}>
-            <Text style={[styles.summaryText, { color: failCount === 0 ? '#22C55E' : '#EF4444' }]}>
-              ✓ {passCount} passés   ✗ {failCount} échoués
-            </Text>
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+        {/* Demo formatage */}
+        <View style={styles.demoCard}>
+          <Text style={styles.demoTitle}>Demo formatage — {demoAmount}</Text>
+          <View style={styles.demoRow}>
+            {demoCurrencies.map((code) => (
+              <TouchableOpacity
+                key={code}
+                style={[
+                  styles.demoPill,
+                  selectedDemo === code && styles.demoPillActive,
+                ]}
+                onPress={() => {
+                  setSelectedDemo(code);
+                  setCurrency(getCurrencyByCode(code));
+                }}
+              >
+                <Text
+                  style={[
+                    styles.demoPillText,
+                    selectedDemo === code && styles.demoPillTextActive,
+                  ]}
+                >
+                  {code}
+                </Text>
+              </TouchableOpacity>
+            ))}
           </View>
+          <Text style={styles.demoAmount}>
+            {formatAmount(demoAmount, selectedDemo)}
+          </Text>
+          <Text style={styles.demoContext}>
+            Context: {ctxFormat(demoAmount)}
+          </Text>
+        </View>
 
-          {tests.map((test, index) => (
-            <View
-              key={index}
+        {/* Tests */}
+        <View style={styles.summary}>
+          <Text
+            style={[
+              styles.summaryText,
+              { color: failCount === 0 ? '#22C55E' : '#EF4444' },
+            ]}
+          >
+            ✓ {passCount} passés   ✗ {failCount} échoués
+          </Text>
+        </View>
+
+        {tests.map((test, index) => (
+          <View
+            key={index}
+            style={[
+              styles.testRow,
+              { borderLeftColor: test.status === 'pass' ? '#22C55E' : '#EF4444' },
+            ]}
+          >
+            <Text
               style={[
-                styles.testRow,
-                { borderLeftColor: test.status === 'pass' ? '#22C55E' : '#EF4444' },
+                styles.testIcon,
+                { color: test.status === 'pass' ? '#22C55E' : '#EF4444' },
               ]}
             >
-              <Text style={[styles.testIcon, { color: test.status === 'pass' ? '#22C55E' : '#EF4444' }]}>
-                {test.status === 'pass' ? '✓' : '✗'}
-              </Text>
-              <View style={styles.testInfo}>
-                <Text style={styles.testName}>{test.name}</Text>
-                <Text style={styles.testDetail}>{test.detail}</Text>
-              </View>
+              {test.status === 'pass' ? '✓' : '✗'}
+            </Text>
+            <View style={styles.testInfo}>
+              <Text style={styles.testName}>{test.name}</Text>
+              <Text style={styles.testDetail}>{test.detail}</Text>
             </View>
-          ))}
-        </ScrollView>
-      )}
+          </View>
+        ))}
+      </ScrollView>
     </View>
   );
 }
 
+export default function App(): JSX.Element {
+  return (
+    <CurrencyProvider>
+      <CurrencyTests />
+    </CurrencyProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F172A', paddingTop: 60, paddingHorizontal: 16 },
-  title: { fontSize: 32, fontWeight: 'bold', color: '#e94560', textAlign: 'center', marginBottom: 4 },
-  subtitle: { fontSize: 16, color: '#94A3B8', textAlign: 'center', marginBottom: 20 },
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    paddingTop: 60,
+    paddingHorizontal: 16,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#e94560',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#94A3B8',
+    textAlign: 'center',
+    marginBottom: 20,
+  },
   scrollView: { flex: 1 },
   scrollContent: { paddingBottom: 40 },
-  summary: { backgroundColor: '#1E293B', borderRadius: 12, padding: 16, marginBottom: 16, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
-  summaryText: { fontSize: 18, fontWeight: '600' },
-  testRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', borderRadius: 10, padding: 12, marginBottom: 8, borderLeftWidth: 4 },
-  testIcon: { fontSize: 20, marginRight: 12 },
+  demoCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  demoTitle: {
+    color: '#94A3B8',
+    fontSize: 14,
+    marginBottom: 12,
+  },
+  demoRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  demoPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: '#334155',
+  },
+  demoPillActive: {
+    backgroundColor: '#6366F1',
+  },
+  demoPillText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  demoPillTextActive: {
+    color: '#FFFFFF',
+  },
+  demoAmount: {
+    color: '#F8FAFC',
+    fontSize: 28,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  demoContext: {
+    color: '#64748B',
+    fontSize: 14,
+  },
+  summary: {
+    backgroundColor: '#1E293B',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  summaryText: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  testRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+    borderLeftWidth: 4,
+  },
+  testIcon: {
+    fontSize: 20,
+    marginRight: 12,
+  },
   testInfo: { flex: 1 },
-  testName: { color: '#F8FAFC', fontSize: 15, fontWeight: '600', marginBottom: 2 },
-  testDetail: { color: '#94A3B8', fontSize: 12 },
+  testName: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  testDetail: {
+    color: '#94A3B8',
+    fontSize: 12,
+  },
 });
