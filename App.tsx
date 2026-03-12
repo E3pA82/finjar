@@ -4,31 +4,22 @@ import {
   StyleSheet,
   Text,
   View,
-  ActivityIndicator,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
-import { getDatabase } from './src/database/connection';
-import { runMigrations } from './src/database/migrations';
-import { createUser, deleteUser } from './src/database/repositories/userRepository';
+import { formatCurrency, formatDate, formatPercentage, truncateText, getDateRangeForPeriod } from './src/utils/formatters';
 import {
-  createAccount,
-  hardDeleteAccount,
-} from './src/database/repositories/accountRepository';
-import {
-  createTransaction,
-  createBulkTransactions,
-  getTransactionById,
-  getTransactionsByUserId,
-  getTransactionsByAccountId,
-  updateTransaction,
-  deleteTransaction,
-  getChildTransactions,
-  getRecentTransactions,
-  getTotalIncome,
-  getTotalExpense,
-  searchTransactions,
-  getTransactionCount,
-} from './src/database/repositories/transactionRepository';
+  isValidEmail,
+  isValidPassword,
+  isValidPercentage,
+  isValidAmount,
+  validateAccountForm,
+  validateTransactionForm,
+  validateLoginForm,
+  validateRegisterForm,
+} from './src/utils/validators';
+import { CURRENCIES } from './src/utils/currencies';
+import { HARV_EKER_DEFAULTS, ACCOUNT_ICONS, ACCOUNT_COLORS } from './src/utils/constants';
 
 interface TestResult {
   name: string;
@@ -44,304 +35,257 @@ export default function App(): JSX.Element {
     runTests();
   }, []);
 
-  async function runTests() {
+  function runTests() {
     const results: TestResult[] = [];
 
-    try {
-      const db = await getDatabase();
-      await runMigrations(db);
+    // --- FORMATTERS ---
 
-      // Nettoyer
-      await db.runAsync('DELETE FROM transactions;');
-      await db.runAsync('DELETE FROM accounts;');
-      await db.runAsync('DELETE FROM settings;');
-      await db.runAsync('DELETE FROM users;');
+    // Test 1: formatCurrency MGA
+    const mga = formatCurrency(1500000, 'MGA');
+    results.push({
+      name: 'formatCurrency MGA',
+      status: mga === '1 500 000 Ar' ? 'pass' : 'fail',
+      detail: `"${mga}" (attendu: "1 500 000 Ar")`,
+    });
 
-      // Setup : user + 2 comptes
-      const user = await createUser('TestUser', 'test@trans.com', 'hash123');
-      const necAccount = await createAccount({
-        user_id: user.id,
-        name: 'NEC',
-        type: 'percentage',
-        percentage: 55,
-        icon: 'home',
-        color: '#6366F1',
-      });
-      const ffaAccount = await createAccount({
-        user_id: user.id,
-        name: 'FFA',
-        type: 'percentage',
-        percentage: 10,
-        icon: 'trending-up',
-        color: '#EC4899',
-      });
+    // Test 2: formatCurrency EUR
+    const eur = formatCurrency(2500, 'EUR');
+    results.push({
+      name: 'formatCurrency EUR',
+      status: eur === '2 500 €' ? 'pass' : 'fail',
+      detail: `"${eur}" (attendu: "2 500 €")`,
+    });
 
-      results.push({
-        name: 'Setup',
-        status: 'pass',
-        detail: `User + 2 comptes créés`,
-      });
+    // Test 3: formatCurrency USD
+    const usd = formatCurrency(1234, 'USD');
+    results.push({
+      name: 'formatCurrency USD',
+      status: usd === '$1 234' ? 'pass' : 'fail',
+      detail: `"${usd}" (attendu: "$1 234")`,
+    });
 
-      // Test 1: createTransaction (income)
-      const income1 = await createTransaction({
-        user_id: user.id,
-        account_id: necAccount.id,
-        type: 'income',
-        amount: 500000,
-        reason: 'Salaire Janvier',
-        description: 'Salaire mensuel',
-        date: '2025-01-15',
-      });
-      results.push({
-        name: 'createTransaction (income)',
-        status:
-          income1.type === 'income' &&
-          income1.amount === 500000 &&
-          income1.reason === 'Salaire Janvier'
-            ? 'pass'
-            : 'fail',
-        detail: `${income1.type}: ${income1.amount} - ${income1.reason}`,
-      });
+    // Test 4: formatCurrency négatif
+    const neg = formatCurrency(-50000, 'MGA');
+    results.push({
+      name: 'formatCurrency négatif',
+      status: neg === '-50 000 Ar' ? 'pass' : 'fail',
+      detail: `"${neg}" (attendu: "-50 000 Ar")`,
+    });
 
-      // Test 2: createTransaction (expense)
-      const expense1 = await createTransaction({
-        user_id: user.id,
-        account_id: necAccount.id,
-        type: 'expense',
-        amount: 50000,
-        reason: 'Courses',
-        date: '2025-01-16',
-      });
-      results.push({
-        name: 'createTransaction (expense)',
-        status: expense1.type === 'expense' && expense1.amount === 50000 ? 'pass' : 'fail',
-        detail: `${expense1.type}: ${expense1.amount} - ${expense1.reason}`,
-      });
+    // Test 5: formatDate medium
+    const dateMed = formatDate('2025-01-15', 'medium');
+    results.push({
+      name: 'formatDate medium',
+      status: dateMed === '15 Janvier 2025' ? 'pass' : 'fail',
+      detail: `"${dateMed}" (attendu: "15 Janvier 2025")`,
+    });
 
-      // Test 3: Transaction avec account_name jointure
-      results.push({
-        name: 'JOIN account_name',
-        status: income1.account_name === 'NEC' ? 'pass' : 'fail',
-        detail: `account_name: ${income1.account_name}`,
-      });
+    // Test 6: formatDate short
+    const dateShort = formatDate('2025-01-15', 'short');
+    results.push({
+      name: 'formatDate short',
+      status: dateShort === '15/01/2025' ? 'pass' : 'fail',
+      detail: `"${dateShort}" (attendu: "15/01/2025")`,
+    });
 
-      // Test 4: getTransactionById
-      const found = await getTransactionById(income1.id);
-      results.push({
-        name: 'getTransactionById',
-        status: found !== null && found.id === income1.id ? 'pass' : 'fail',
-        detail: found ? `Trouvé: ${found.reason}` : 'Non trouvé',
-      });
+    // Test 7: formatDate relative (aujourd'hui)
+    const today = new Date().toISOString().split('T')[0];
+    const dateRel = formatDate(today, 'relative');
+    results.push({
+      name: 'formatDate relative',
+      status: dateRel === "Aujourd'hui" ? 'pass' : 'fail',
+      detail: `"${dateRel}" (attendu: "Aujourd'hui")`,
+    });
 
-      // Test 5: createBulkTransactions (auto-allocation)
-      const parentId = income1.id;
-      const bulkData = [
-        {
-          user_id: user.id,
-          account_id: necAccount.id,
-          type: 'income' as const,
-          amount: 275000,
-          reason: 'Auto: NEC 55%',
-          date: '2025-01-20',
-          is_auto_allocated: true,
-          parent_transaction_id: parentId,
-        },
-        {
-          user_id: user.id,
-          account_id: ffaAccount.id,
-          type: 'income' as const,
-          amount: 50000,
-          reason: 'Auto: FFA 10%',
-          date: '2025-01-20',
-          is_auto_allocated: true,
-          parent_transaction_id: parentId,
-        },
-      ];
-      const bulkResult = await createBulkTransactions(bulkData);
-      results.push({
-        name: 'createBulkTransactions',
-        status:
-          bulkResult.length === 2 &&
-          bulkResult[0].is_auto_allocated === 1 &&
-          bulkResult[0].parent_transaction_id === parentId
-            ? 'pass'
-            : 'fail',
-        detail: `${bulkResult.length} transactions créées, auto_allocated: ${bulkResult[0].is_auto_allocated}`,
-      });
+    // Test 8: formatPercentage
+    const pct1 = formatPercentage(55);
+    const pct2 = formatPercentage(10.5);
+    results.push({
+      name: 'formatPercentage',
+      status: pct1 === '55%' && pct2 === '10.5%' ? 'pass' : 'fail',
+      detail: `"${pct1}", "${pct2}"`,
+    });
 
-      // Test 6: getChildTransactions
-      const children = await getChildTransactions(parentId);
-      results.push({
-        name: 'getChildTransactions',
-        status: children.length === 2 ? 'pass' : 'fail',
-        detail: `${children.length} enfants: ${children.map((c) => c.reason).join(', ')}`,
-      });
+    // Test 9: truncateText
+    const trunc = truncateText('Ceci est un texte très long pour tester', 20);
+    results.push({
+      name: 'truncateText',
+      status: trunc.length <= 20 && trunc.endsWith('...') ? 'pass' : 'fail',
+      detail: `"${trunc}" (max 20)`,
+    });
 
-      // Test 7: getTransactionsByUserId
-      const allTrans = await getTransactionsByUserId(user.id);
-      results.push({
-        name: 'getTransactionsByUserId',
-        status: allTrans.length === 4 ? 'pass' : 'fail',
-        detail: `${allTrans.length} transactions trouvées`,
-      });
+    // Test 10: getDateRangeForPeriod
+    const range = getDateRangeForPeriod('30d');
+    results.push({
+      name: 'getDateRangeForPeriod',
+      status: range.startDate < range.endDate ? 'pass' : 'fail',
+      detail: `${range.startDate} → ${range.endDate}`,
+    });
 
-      // Test 8: getTransactionsByAccountId
-      const necTrans = await getTransactionsByAccountId(necAccount.id);
-      results.push({
-        name: 'getTransactionsByAccountId',
-        status: necTrans.length === 3 ? 'pass' : 'fail',
-        detail: `NEC: ${necTrans.length} transactions`,
-      });
+    // --- VALIDATORS ---
 
-      // Test 9: Filtres — par type
-      const incomeOnly = await getTransactionsByUserId(user.id, {
-        type: 'income',
-      });
-      results.push({
-        name: 'Filter by type',
-        status:
-          incomeOnly.length === 3 &&
-          incomeOnly.every((t) => t.type === 'income')
-            ? 'pass'
-            : 'fail',
-        detail: `Income only: ${incomeOnly.length} (attendu: 3)`,
-      });
+    // Test 11: isValidEmail
+    results.push({
+      name: 'isValidEmail',
+      status:
+        isValidEmail('test@mail.com') === true &&
+        isValidEmail('invalid') === false &&
+        isValidEmail('') === false
+          ? 'pass'
+          : 'fail',
+      detail: 'test@mail.com=true, invalid=false, ""=false',
+    });
 
-      // Test 10: Filtres — par date range
-      const dateFiltered = await getTransactionsByUserId(user.id, {
-        startDate: '2025-01-16',
-        endDate: '2025-01-20',
-      });
-      results.push({
-        name: 'Filter by date range',
-        status: dateFiltered.length === 3 ? 'pass' : 'fail',
-        detail: `16-20 Jan: ${dateFiltered.length} transactions (attendu: 3)`,
-      });
+    // Test 12: isValidPassword
+    results.push({
+      name: 'isValidPassword',
+      status:
+        isValidPassword('123456') === true &&
+        isValidPassword('12345') === false &&
+        isValidPassword('') === false
+          ? 'pass'
+          : 'fail',
+      detail: '123456=true, 12345=false, ""=false',
+    });
 
-      // Test 11: Filtres — par compte spécifique
-      const ffaOnly = await getTransactionsByUserId(user.id, {
-        accountId: ffaAccount.id,
-      });
-      results.push({
-        name: 'Filter by accountId',
-        status: ffaOnly.length === 1 ? 'pass' : 'fail',
-        detail: `FFA: ${ffaOnly.length} transaction(s)`,
-      });
+    // Test 13: isValidPercentage
+    results.push({
+      name: 'isValidPercentage',
+      status:
+        isValidPercentage(55) === true &&
+        isValidPercentage(0) === false &&
+        isValidPercentage(101) === false
+          ? 'pass'
+          : 'fail',
+      detail: '55=true, 0=false, 101=false',
+    });
 
-      // Test 12: Filtres — par type de compte
-      const pctOnly = await getTransactionsByUserId(user.id, {
-        accountType: 'percentage',
-      });
-      results.push({
-        name: 'Filter by accountType',
-        status: pctOnly.length === 4 ? 'pass' : 'fail',
-        detail: `Percentage accounts: ${pctOnly.length} transactions`,
-      });
+    // Test 14: isValidAmount
+    results.push({
+      name: 'isValidAmount',
+      status:
+        isValidAmount(100) === true &&
+        isValidAmount(0) === false &&
+        isValidAmount(-5) === false
+          ? 'pass'
+          : 'fail',
+      detail: '100=true, 0=false, -5=false',
+    });
 
-      // Test 13: getRecentTransactions (limit)
-      const recent = await getRecentTransactions(user.id, 2);
-      results.push({
-        name: 'getRecentTransactions (limit 2)',
-        status: recent.length === 2 ? 'pass' : 'fail',
-        detail: `${recent.length} transactions récentes`,
-      });
+    // Test 15: validateAccountForm valid
+    const accValid = validateAccountForm({
+      name: 'NEC',
+      type: 'percentage',
+      percentage: 55,
+    });
+    results.push({
+      name: 'validateAccountForm (valid)',
+      status: accValid.valid === true ? 'pass' : 'fail',
+      detail: `valid: ${accValid.valid}, errors: ${Object.keys(accValid.errors).length}`,
+    });
 
-      // Test 14: getTotalIncome
-      const totalIncome = await getTotalIncome(
-        user.id,
-        '2025-01-01',
-        '2025-01-31'
-      );
-      results.push({
-        name: 'getTotalIncome',
-        status: totalIncome === 500000 ? 'pass' : 'fail',
-        detail: `Total income: ${totalIncome} (attendu: 500000, sans enfants)`,
-      });
+    // Test 16: validateAccountForm invalid
+    const accInvalid = validateAccountForm({
+      name: '',
+      type: 'percentage',
+      percentage: 0,
+    });
+    results.push({
+      name: 'validateAccountForm (invalid)',
+      status:
+        accInvalid.valid === false &&
+        accInvalid.errors.name !== undefined &&
+        accInvalid.errors.percentage !== undefined
+          ? 'pass'
+          : 'fail',
+      detail: `Erreurs: ${Object.keys(accInvalid.errors).join(', ')}`,
+    });
 
-      // Test 15: getTotalExpense
-      const totalExpense = await getTotalExpense(
-        user.id,
-        '2025-01-01',
-        '2025-01-31'
-      );
-      results.push({
-        name: 'getTotalExpense',
-        status: totalExpense === 50000 ? 'pass' : 'fail',
-        detail: `Total expense: ${totalExpense} (attendu: 50000)`,
-      });
+    // Test 17: validateTransactionForm valid
+    const transValid = validateTransactionForm({
+      type: 'income',
+      amount: 500000,
+      reason: 'Salaire',
+      date: '2025-01-15',
+      accountId: 'some-id',
+    });
+    results.push({
+      name: 'validateTransactionForm (valid)',
+      status: transValid.valid === true ? 'pass' : 'fail',
+      detail: `valid: ${transValid.valid}`,
+    });
 
-      // Test 16: searchTransactions
-      const searchResult = await searchTransactions(user.id, 'Salaire');
-      results.push({
-        name: 'searchTransactions',
-        status:
-          searchResult.length >= 1 &&
-          searchResult.some((t) => t.reason.includes('Salaire'))
-            ? 'pass'
-            : 'fail',
-        detail: `Recherche "Salaire": ${searchResult.length} résultat(s)`,
-      });
+    // Test 18: validateTransactionForm invalid
+    const transInvalid = validateTransactionForm({
+      type: 'income',
+      amount: 0,
+      reason: '',
+      date: '',
+    });
+    results.push({
+      name: 'validateTransactionForm (invalid)',
+      status:
+        transInvalid.valid === false &&
+        transInvalid.errors.amount !== undefined &&
+        transInvalid.errors.reason !== undefined
+          ? 'pass'
+          : 'fail',
+      detail: `Erreurs: ${Object.keys(transInvalid.errors).join(', ')}`,
+    });
 
-      // Test 17: searchTransactions par nom de compte
-      const searchByAccount = await searchTransactions(user.id, 'FFA');
-      results.push({
-        name: 'search by account name',
-        status: searchByAccount.length >= 1 ? 'pass' : 'fail',
-        detail: `Recherche "FFA": ${searchByAccount.length} résultat(s)`,
-      });
+    // Test 19: validateRegisterForm
+    const regValid = validateRegisterForm({
+      username: 'John',
+      email: 'john@test.com',
+      password: '123456',
+      confirmPassword: '123456',
+    });
+    const regInvalid = validateRegisterForm({
+      username: 'J',
+      email: 'bad',
+      password: '123',
+      confirmPassword: '456',
+    });
+    results.push({
+      name: 'validateRegisterForm',
+      status:
+        regValid.valid === true &&
+        regInvalid.valid === false &&
+        Object.keys(regInvalid.errors).length === 4
+          ? 'pass'
+          : 'fail',
+      detail: `valid OK, invalid errors: ${Object.keys(regInvalid.errors).join(', ')}`,
+    });
 
-      // Test 18: updateTransaction
-      await updateTransaction(expense1.id, {
-        amount: 75000,
-        reason: 'Courses modifiées',
-      });
-      const updated = await getTransactionById(expense1.id);
-      results.push({
-        name: 'updateTransaction',
-        status:
-          updated !== null &&
-          updated.amount === 75000 &&
-          updated.reason === 'Courses modifiées'
-            ? 'pass'
-            : 'fail',
-        detail: updated
-          ? `${updated.reason}: ${updated.amount}`
-          : 'Non trouvé',
-      });
+    // --- CONSTANTS ---
 
-      // Test 19: getTransactionCount
-      const count = await getTransactionCount(user.id);
-      results.push({
-        name: 'getTransactionCount',
-        status: count === 4 ? 'pass' : 'fail',
-        detail: `Count: ${count} (attendu: 4)`,
-      });
+    // Test 20: Constants chargées
+    results.push({
+      name: 'Constants',
+      status:
+        HARV_EKER_DEFAULTS.length === 6 &&
+        ACCOUNT_ICONS.length >= 20 &&
+        ACCOUNT_COLORS.length >= 10 &&
+        CURRENCIES.length >= 14
+          ? 'pass'
+          : 'fail',
+      detail: `Eker: ${HARV_EKER_DEFAULTS.length}, Icons: ${ACCOUNT_ICONS.length}, Colors: ${ACCOUNT_COLORS.length}, Devises: ${CURRENCIES.length}`,
+    });
 
-      // Test 20: deleteTransaction (avec enfants)
-      await deleteTransaction(income1.id);
-      const afterDelete = await getTransactionsByUserId(user.id);
-      const childrenAfter = await getChildTransactions(income1.id);
-      results.push({
-        name: 'deleteTransaction (+ enfants)',
-        status:
-          afterDelete.length === 1 && childrenAfter.length === 0
-            ? 'pass'
-            : 'fail',
-        detail: `Restantes: ${afterDelete.length} (attendu: 1), Enfants: ${childrenAfter.length} (attendu: 0)`,
-      });
+    // Test 21: Harv Eker total = 100%
+    const totalPct = HARV_EKER_DEFAULTS.reduce((s, a) => s + a.percentage, 0);
+    results.push({
+      name: 'Harv Eker total = 100%',
+      status: totalPct === 100 ? 'pass' : 'fail',
+      detail: `Total: ${totalPct}%`,
+    });
 
-      // Nettoyage
-      await db.runAsync('DELETE FROM transactions;');
-      await hardDeleteAccount(necAccount.id);
-      await hardDeleteAccount(ffaAccount.id);
-      await deleteUser(user.id);
-    } catch (error) {
-      results.push({
-        name: 'Error',
-        status: 'fail',
-        detail: String(error),
-      });
-    }
+    // Test 22: MGA en premier dans les devises
+    results.push({
+      name: 'MGA première devise',
+      status: CURRENCIES[0].code === 'MGA' ? 'pass' : 'fail',
+      detail: `Première devise: ${CURRENCIES[0].code} ${CURRENCIES[0].symbol}`,
+    });
 
     setTests(results);
     setStatus('done');
@@ -353,24 +297,15 @@ export default function App(): JSX.Element {
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
-
       <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test TransactionRepository</Text>
+      <Text style={styles.subtitle}>Test Utilitaires & Constantes</Text>
 
       {status === 'loading' ? (
         <ActivityIndicator color="#6366F1" size="large" />
       ) : (
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-        >
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
           <View style={styles.summary}>
-            <Text
-              style={[
-                styles.summaryText,
-                { color: failCount === 0 ? '#22C55E' : '#EF4444' },
-              ]}
-            >
+            <Text style={[styles.summaryText, { color: failCount === 0 ? '#22C55E' : '#EF4444' }]}>
               ✓ {passCount} passés   ✗ {failCount} échoués
             </Text>
           </View>
@@ -380,18 +315,10 @@ export default function App(): JSX.Element {
               key={index}
               style={[
                 styles.testRow,
-                {
-                  borderLeftColor:
-                    test.status === 'pass' ? '#22C55E' : '#EF4444',
-                },
+                { borderLeftColor: test.status === 'pass' ? '#22C55E' : '#EF4444' },
               ]}
             >
-              <Text
-                style={[
-                  styles.testIcon,
-                  { color: test.status === 'pass' ? '#22C55E' : '#EF4444' },
-                ]}
-              >
+              <Text style={[styles.testIcon, { color: test.status === 'pass' ? '#22C55E' : '#EF4444' }]}>
                 {test.status === 'pass' ? '✓' : '✗'}
               </Text>
               <View style={styles.testInfo}>
@@ -407,68 +334,16 @@ export default function App(): JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0F172A',
-    paddingTop: 60,
-    paddingHorizontal: 16,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#e94560',
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#94A3B8',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 40,
-  },
-  summary: {
-    backgroundColor: '#1E293B',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  summaryText: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  testRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1E293B',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 8,
-    borderLeftWidth: 4,
-  },
-  testIcon: {
-    fontSize: 20,
-    marginRight: 12,
-  },
-  testInfo: {
-    flex: 1,
-  },
-  testName: {
-    color: '#F8FAFC',
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  testDetail: {
-    color: '#94A3B8',
-    fontSize: 12,
-  },
+  container: { flex: 1, backgroundColor: '#0F172A', paddingTop: 60, paddingHorizontal: 16 },
+  title: { fontSize: 32, fontWeight: 'bold', color: '#e94560', textAlign: 'center', marginBottom: 4 },
+  subtitle: { fontSize: 16, color: '#94A3B8', textAlign: 'center', marginBottom: 20 },
+  scrollView: { flex: 1 },
+  scrollContent: { paddingBottom: 40 },
+  summary: { backgroundColor: '#1E293B', borderRadius: 12, padding: 16, marginBottom: 16, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  summaryText: { fontSize: 18, fontWeight: '600' },
+  testRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', borderRadius: 10, padding: 12, marginBottom: 8, borderLeftWidth: 4 },
+  testIcon: { fontSize: 20, marginRight: 12 },
+  testInfo: { flex: 1 },
+  testName: { color: '#F8FAFC', fontSize: 15, fontWeight: '600', marginBottom: 2 },
+  testDetail: { color: '#94A3B8', fontSize: 12 },
 });
