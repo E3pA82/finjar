@@ -8,16 +8,23 @@ import {
   ScrollView,
 } from 'react-native';
 import { getDatabase } from './src/database/connection';
-import { runMigrations, verifyTables } from './src/database/migrations';
+import { runMigrations } from './src/database/migrations';
+import { createUser, deleteUser } from './src/database/repositories/userRepository';
 import {
-  createUser,
-  getUserById,
-  getUserByEmail,
-  getUserByUsername,
-  updateUser,
-  updateCurrency,
-  deleteUser,
-} from './src/database/repositories/userRepository';
+  createAccount,
+  getAccountById,
+  getAccountsByUserId,
+  getPercentageAccounts,
+  getUnrelatedAccounts,
+  updateAccount,
+  updateBalance,
+  updatePercentage,
+  deleteAccount,
+  getTotalPercentage,
+  getActiveAccountCount,
+  getPercentageAccountCount,
+  hardDeleteAccount,
+} from './src/database/repositories/accountRepository';
 
 interface TestResult {
   name: string;
@@ -40,128 +47,228 @@ export default function App(): JSX.Element {
       // Init DB
       const db = await getDatabase();
       await runMigrations(db);
-      await verifyTables(db);
-
-      results.push({
-        name: 'DB Init',
-        status: 'pass',
-        detail: 'Base de données initialisée',
-      });
-
-      // Nettoyer les données de test précédentes
-      await db.runAsync("DELETE FROM transactions;");
-      await db.runAsync("DELETE FROM accounts;");
-      await db.runAsync("DELETE FROM settings;");
-      await db.runAsync("DELETE FROM users;");
-
-      // Test 1: Créer un utilisateur
-      const user = await createUser('JohnDoe', 'john@test.com', 'hashedpw123');
-      results.push({
-        name: 'createUser',
-        status: user && user.username === 'JohnDoe' ? 'pass' : 'fail',
-        detail: `ID: ${user.id}, Username: ${user.username}`,
-      });
-
-      // Test 2: getUserById
-      const foundById = await getUserById(user.id);
-      results.push({
-        name: 'getUserById',
-        status: foundById && foundById.id === user.id ? 'pass' : 'fail',
-        detail: foundById
-          ? `Trouvé: ${foundById.username}`
-          : 'Non trouvé',
-      });
-
-      // Test 3: getUserByEmail
-      const foundByEmail = await getUserByEmail('john@test.com');
-      results.push({
-        name: 'getUserByEmail',
-        status:
-          foundByEmail && foundByEmail.email === 'john@test.com'
-            ? 'pass'
-            : 'fail',
-        detail: foundByEmail
-          ? `Trouvé: ${foundByEmail.email}`
-          : 'Non trouvé',
-      });
-
-      // Test 4: getUserByEmail (case insensitive)
-      const foundByEmailUpper = await getUserByEmail('JOHN@TEST.COM');
-      results.push({
-        name: 'getUserByEmail (case)',
-        status: foundByEmailUpper !== null ? 'pass' : 'fail',
-        detail: foundByEmailUpper
-          ? `Trouvé: ${foundByEmailUpper.email}`
-          : 'Non trouvé',
-      });
-
-      // Test 5: getUserByUsername
-      const foundByUsername = await getUserByUsername('JohnDoe');
-      results.push({
-        name: 'getUserByUsername',
-        status:
-          foundByUsername && foundByUsername.username === 'JohnDoe'
-            ? 'pass'
-            : 'fail',
-        detail: foundByUsername
-          ? `Trouvé: ${foundByUsername.username}`
-          : 'Non trouvé',
-      });
-
-      // Test 6: getUserByEmail (inexistant)
-      const notFound = await getUserByEmail('nobody@test.com');
-      results.push({
-        name: 'getUserByEmail (404)',
-        status: notFound === null ? 'pass' : 'fail',
-        detail: notFound === null ? 'Correctement null' : 'Erreur: trouvé',
-      });
-
-      // Test 7: updateUser
-      await updateUser(user.id, { username: 'JohnUpdated' });
-      const updated = await getUserById(user.id);
-      results.push({
-        name: 'updateUser',
-        status:
-          updated && updated.username === 'JohnUpdated' ? 'pass' : 'fail',
-        detail: updated
-          ? `Username: ${updated.username}`
-          : 'Non trouvé',
-      });
-
-      // Test 8: updateCurrency
-      await updateCurrency(user.id, 'EUR');
-      const currencyUpdated = await getUserById(user.id);
-      results.push({
-        name: 'updateCurrency',
-        status:
-          currencyUpdated && currencyUpdated.selected_currency === 'EUR'
-            ? 'pass'
-            : 'fail',
-        detail: currencyUpdated
-          ? `Devise: ${currencyUpdated.selected_currency}`
-          : 'Non trouvé',
-      });
-
-      // Test 9: Devise par défaut MGA
-      const user2 = await createUser('Jane', 'jane@test.com', 'hashedpw456');
-      results.push({
-        name: 'Default currency MGA',
-        status:
-          user2 && user2.selected_currency === 'MGA' ? 'pass' : 'fail',
-        detail: `Devise: ${user2.selected_currency}`,
-      });
-
-      // Test 10: deleteUser
-      await deleteUser(user2.id);
-      const deleted = await getUserById(user2.id);
-      results.push({
-        name: 'deleteUser',
-        status: deleted === null ? 'pass' : 'fail',
-        detail:
-          deleted === null ? 'Correctement supprimé' : 'Erreur: encore là',
-      });
 
       // Nettoyer
+      await db.runAsync('DELETE FROM transactions;');
+      await db.runAsync('DELETE FROM accounts;');
+      await db.runAsync('DELETE FROM settings;');
+      await db.runAsync('DELETE FROM users;');
+
+      // Créer un user de test
+      const user = await createUser('TestUser', 'test@account.com', 'hash123');
+
+      results.push({
+        name: 'Setup',
+        status: 'pass',
+        detail: `User créé: ${user.username}`,
+      });
+
+      // Test 1: Créer un compte à pourcentage
+      const necAccount = await createAccount({
+        user_id: user.id,
+        name: 'NEC - Nécessités',
+        type: 'percentage',
+        percentage: 55,
+        icon: 'home',
+        color: '#6366F1',
+        description: 'Dépenses essentielles',
+      });
+      results.push({
+        name: 'createAccount (%)',
+        status:
+          necAccount.name === 'NEC - Nécessités' &&
+          necAccount.percentage === 55 &&
+          necAccount.type === 'percentage'
+            ? 'pass'
+            : 'fail',
+        detail: `${necAccount.name} - ${necAccount.percentage}% - balance: ${necAccount.balance}`,
+      });
+
+      // Test 2: Créer un deuxième compte à pourcentage
+      const ffaAccount = await createAccount({
+        user_id: user.id,
+        name: 'FFA - Liberté Financière',
+        type: 'percentage',
+        percentage: 10,
+        icon: 'trending-up',
+        color: '#EC4899',
+      });
+      results.push({
+        name: 'createAccount (% #2)',
+        status: ffaAccount.percentage === 10 ? 'pass' : 'fail',
+        detail: `${ffaAccount.name} - ${ffaAccount.percentage}%`,
+      });
+
+      // Test 3: Créer un compte libre (unrelated)
+      const savingsAccount = await createAccount({
+        user_id: user.id,
+        name: 'Épargne Vacances',
+        type: 'unrelated',
+        icon: 'airplane',
+        color: '#F59E0B',
+        description: 'Pour les vacances',
+      });
+      results.push({
+        name: 'createAccount (unrelated)',
+        status:
+          savingsAccount.type === 'unrelated' &&
+          savingsAccount.percentage === 0
+            ? 'pass'
+            : 'fail',
+        detail: `${savingsAccount.name} - type: ${savingsAccount.type} - %: ${savingsAccount.percentage}`,
+      });
+
+      // Test 4: getAccountById
+      const found = await getAccountById(necAccount.id);
+      results.push({
+        name: 'getAccountById',
+        status: found !== null && found.id === necAccount.id ? 'pass' : 'fail',
+        detail: found ? `Trouvé: ${found.name}` : 'Non trouvé',
+      });
+
+      // Test 5: getAccountsByUserId (tous les comptes actifs)
+      const allAccounts = await getAccountsByUserId(user.id);
+      results.push({
+        name: 'getAccountsByUserId',
+        status: allAccounts.length === 3 ? 'pass' : 'fail',
+        detail: `${allAccounts.length} comptes trouvés: ${allAccounts.map((a) => a.name).join(', ')}`,
+      });
+
+      // Test 6: getPercentageAccounts
+      const pctAccounts = await getPercentageAccounts(user.id);
+      results.push({
+        name: 'getPercentageAccounts',
+        status:
+          pctAccounts.length === 2 &&
+          pctAccounts.every((a) => a.type === 'percentage')
+            ? 'pass'
+            : 'fail',
+        detail: `${pctAccounts.length} comptes %: ${pctAccounts.map((a) => `${a.name}(${a.percentage}%)`).join(', ')}`,
+      });
+
+      // Test 7: getUnrelatedAccounts
+      const freeAccounts = await getUnrelatedAccounts(user.id);
+      results.push({
+        name: 'getUnrelatedAccounts',
+        status:
+          freeAccounts.length === 1 &&
+          freeAccounts[0].type === 'unrelated'
+            ? 'pass'
+            : 'fail',
+        detail: `${freeAccounts.length} comptes libres: ${freeAccounts.map((a) => a.name).join(', ')}`,
+      });
+
+      // Test 8: getTotalPercentage
+      const totalPct = await getTotalPercentage(user.id);
+      results.push({
+        name: 'getTotalPercentage',
+        status: totalPct === 65 ? 'pass' : 'fail',
+        detail: `Total: ${totalPct}% (attendu: 65%)`,
+      });
+
+      // Test 9: updateAccount (nom + description)
+      await updateAccount(necAccount.id, {
+        name: 'NEC - Nécessités Modifié',
+        description: 'Description modifiée',
+      });
+      const updatedNec = await getAccountById(necAccount.id);
+      results.push({
+        name: 'updateAccount',
+        status:
+          updatedNec !== null &&
+          updatedNec.name === 'NEC - Nécessités Modifié' &&
+          updatedNec.description === 'Description modifiée'
+            ? 'pass'
+            : 'fail',
+        detail: updatedNec
+          ? `Nom: ${updatedNec.name}, Desc: ${updatedNec.description}`
+          : 'Non trouvé',
+      });
+
+      // Test 10: updateBalance
+      await updateBalance(necAccount.id, 150000);
+      const balanceUpdated = await getAccountById(necAccount.id);
+      results.push({
+        name: 'updateBalance',
+        status:
+          balanceUpdated !== null && balanceUpdated.balance === 150000
+            ? 'pass'
+            : 'fail',
+        detail: `Balance: ${balanceUpdated?.balance} (attendu: 150000)`,
+      });
+
+      // Test 11: updatePercentage
+      await updatePercentage(necAccount.id, 50);
+      const pctUpdated = await getAccountById(necAccount.id);
+      results.push({
+        name: 'updatePercentage',
+        status:
+          pctUpdated !== null && pctUpdated.percentage === 50
+            ? 'pass'
+            : 'fail',
+        detail: `Percentage: ${pctUpdated?.percentage}% (attendu: 50%)`,
+      });
+
+      // Test 12: getTotalPercentage après modification
+      const newTotal = await getTotalPercentage(user.id);
+      results.push({
+        name: 'getTotalPercentage (après update)',
+        status: newTotal === 60 ? 'pass' : 'fail',
+        detail: `Total: ${newTotal}% (attendu: 60% → 50+10)`,
+      });
+
+      // Test 13: deleteAccount (soft delete)
+      await deleteAccount(savingsAccount.id);
+      const deletedAccount = await getAccountById(savingsAccount.id);
+      const activeAfterDelete = await getAccountsByUserId(user.id);
+      results.push({
+        name: 'deleteAccount (soft)',
+        status:
+          deletedAccount !== null &&
+          deletedAccount.is_active === 0 &&
+          activeAfterDelete.length === 2
+            ? 'pass'
+            : 'fail',
+        detail: `is_active: ${deletedAccount?.is_active}, actifs restants: ${activeAfterDelete.length}`,
+      });
+
+      // Test 14: getActiveAccountCount
+      const activeCount = await getActiveAccountCount(user.id);
+      results.push({
+        name: 'getActiveAccountCount',
+        status: activeCount === 2 ? 'pass' : 'fail',
+        detail: `Actifs: ${activeCount} (attendu: 2)`,
+      });
+
+      // Test 15: getPercentageAccountCount
+      const pctCount = await getPercentageAccountCount(user.id);
+      results.push({
+        name: 'getPercentageAccountCount',
+        status: pctCount === 2 ? 'pass' : 'fail',
+        detail: `Comptes %: ${pctCount} (attendu: 2)`,
+      });
+
+      // Test 16: Valeurs par défaut (icon, color)
+      const defaultAccount = await createAccount({
+        user_id: user.id,
+        name: 'Compte Default',
+        type: 'unrelated',
+      });
+      results.push({
+        name: 'Valeurs par défaut',
+        status:
+          defaultAccount.icon === 'wallet' &&
+          defaultAccount.color === '#6366F1'
+            ? 'pass'
+            : 'fail',
+        detail: `Icon: ${defaultAccount.icon}, Color: ${defaultAccount.color}`,
+      });
+
+      // Nettoyage complet
+      await hardDeleteAccount(necAccount.id);
+      await hardDeleteAccount(ffaAccount.id);
+      await hardDeleteAccount(savingsAccount.id);
+      await hardDeleteAccount(defaultAccount.id);
       await deleteUser(user.id);
     } catch (error) {
       results.push({
@@ -183,7 +290,7 @@ export default function App(): JSX.Element {
       <StatusBar style="light" />
 
       <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test UserRepository</Text>
+      <Text style={styles.subtitle}>Test AccountRepository</Text>
 
       {status === 'loading' ? (
         <ActivityIndicator color="#6366F1" size="large" />
@@ -193,7 +300,12 @@ export default function App(): JSX.Element {
           contentContainerStyle={styles.scrollContent}
         >
           <View style={styles.summary}>
-            <Text style={styles.summaryText}>
+            <Text
+              style={[
+                styles.summaryText,
+                { color: failCount === 0 ? '#22C55E' : '#EF4444' },
+              ]}
+            >
               ✓ {passCount} passés   ✗ {failCount} échoués
             </Text>
           </View>
@@ -209,7 +321,12 @@ export default function App(): JSX.Element {
                 },
               ]}
             >
-              <Text style={styles.testIcon}>
+              <Text
+                style={[
+                  styles.testIcon,
+                  { color: test.status === 'pass' ? '#22C55E' : '#EF4444' },
+                ]}
+              >
                 {test.status === 'pass' ? '✓' : '✗'}
               </Text>
               <View style={styles.testInfo}>
@@ -260,7 +377,6 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
   },
   summaryText: {
-    color: '#F8FAFC',
     fontSize: 18,
     fontWeight: '600',
   },
@@ -276,7 +392,6 @@ const styles = StyleSheet.create({
   testIcon: {
     fontSize: 20,
     marginRight: 12,
-    color: '#F8FAFC',
   },
   testInfo: {
     flex: 1,
@@ -289,6 +404,6 @@ const styles = StyleSheet.create({
   },
   testDetail: {
     color: '#94A3B8',
-    fontSize: 13,
+    fontSize: 12,
   },
 });
