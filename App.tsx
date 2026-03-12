@@ -12,19 +12,23 @@ import { runMigrations } from './src/database/migrations';
 import { createUser, deleteUser } from './src/database/repositories/userRepository';
 import {
   createAccount,
-  getAccountById,
-  getAccountsByUserId,
-  getPercentageAccounts,
-  getUnrelatedAccounts,
-  updateAccount,
-  updateBalance,
-  updatePercentage,
-  deleteAccount,
-  getTotalPercentage,
-  getActiveAccountCount,
-  getPercentageAccountCount,
   hardDeleteAccount,
 } from './src/database/repositories/accountRepository';
+import {
+  createTransaction,
+  createBulkTransactions,
+  getTransactionById,
+  getTransactionsByUserId,
+  getTransactionsByAccountId,
+  updateTransaction,
+  deleteTransaction,
+  getChildTransactions,
+  getRecentTransactions,
+  getTotalIncome,
+  getTotalExpense,
+  searchTransactions,
+  getTransactionCount,
+} from './src/database/repositories/transactionRepository';
 
 interface TestResult {
   name: string;
@@ -44,7 +48,6 @@ export default function App(): JSX.Element {
     const results: TestResult[] = [];
 
     try {
-      // Init DB
       const db = await getDatabase();
       await runMigrations(db);
 
@@ -54,221 +57,283 @@ export default function App(): JSX.Element {
       await db.runAsync('DELETE FROM settings;');
       await db.runAsync('DELETE FROM users;');
 
-      // Créer un user de test
-      const user = await createUser('TestUser', 'test@account.com', 'hash123');
-
-      results.push({
-        name: 'Setup',
-        status: 'pass',
-        detail: `User créé: ${user.username}`,
-      });
-
-      // Test 1: Créer un compte à pourcentage
+      // Setup : user + 2 comptes
+      const user = await createUser('TestUser', 'test@trans.com', 'hash123');
       const necAccount = await createAccount({
         user_id: user.id,
-        name: 'NEC - Nécessités',
+        name: 'NEC',
         type: 'percentage',
         percentage: 55,
         icon: 'home',
         color: '#6366F1',
-        description: 'Dépenses essentielles',
       });
-      results.push({
-        name: 'createAccount (%)',
-        status:
-          necAccount.name === 'NEC - Nécessités' &&
-          necAccount.percentage === 55 &&
-          necAccount.type === 'percentage'
-            ? 'pass'
-            : 'fail',
-        detail: `${necAccount.name} - ${necAccount.percentage}% - balance: ${necAccount.balance}`,
-      });
-
-      // Test 2: Créer un deuxième compte à pourcentage
       const ffaAccount = await createAccount({
         user_id: user.id,
-        name: 'FFA - Liberté Financière',
+        name: 'FFA',
         type: 'percentage',
         percentage: 10,
         icon: 'trending-up',
         color: '#EC4899',
       });
+
       results.push({
-        name: 'createAccount (% #2)',
-        status: ffaAccount.percentage === 10 ? 'pass' : 'fail',
-        detail: `${ffaAccount.name} - ${ffaAccount.percentage}%`,
+        name: 'Setup',
+        status: 'pass',
+        detail: `User + 2 comptes créés`,
       });
 
-      // Test 3: Créer un compte libre (unrelated)
-      const savingsAccount = await createAccount({
+      // Test 1: createTransaction (income)
+      const income1 = await createTransaction({
         user_id: user.id,
-        name: 'Épargne Vacances',
-        type: 'unrelated',
-        icon: 'airplane',
-        color: '#F59E0B',
-        description: 'Pour les vacances',
+        account_id: necAccount.id,
+        type: 'income',
+        amount: 500000,
+        reason: 'Salaire Janvier',
+        description: 'Salaire mensuel',
+        date: '2025-01-15',
       });
       results.push({
-        name: 'createAccount (unrelated)',
+        name: 'createTransaction (income)',
         status:
-          savingsAccount.type === 'unrelated' &&
-          savingsAccount.percentage === 0
+          income1.type === 'income' &&
+          income1.amount === 500000 &&
+          income1.reason === 'Salaire Janvier'
             ? 'pass'
             : 'fail',
-        detail: `${savingsAccount.name} - type: ${savingsAccount.type} - %: ${savingsAccount.percentage}`,
+        detail: `${income1.type}: ${income1.amount} - ${income1.reason}`,
       });
 
-      // Test 4: getAccountById
-      const found = await getAccountById(necAccount.id);
+      // Test 2: createTransaction (expense)
+      const expense1 = await createTransaction({
+        user_id: user.id,
+        account_id: necAccount.id,
+        type: 'expense',
+        amount: 50000,
+        reason: 'Courses',
+        date: '2025-01-16',
+      });
       results.push({
-        name: 'getAccountById',
-        status: found !== null && found.id === necAccount.id ? 'pass' : 'fail',
-        detail: found ? `Trouvé: ${found.name}` : 'Non trouvé',
+        name: 'createTransaction (expense)',
+        status: expense1.type === 'expense' && expense1.amount === 50000 ? 'pass' : 'fail',
+        detail: `${expense1.type}: ${expense1.amount} - ${expense1.reason}`,
       });
 
-      // Test 5: getAccountsByUserId (tous les comptes actifs)
-      const allAccounts = await getAccountsByUserId(user.id);
+      // Test 3: Transaction avec account_name jointure
       results.push({
-        name: 'getAccountsByUserId',
-        status: allAccounts.length === 3 ? 'pass' : 'fail',
-        detail: `${allAccounts.length} comptes trouvés: ${allAccounts.map((a) => a.name).join(', ')}`,
+        name: 'JOIN account_name',
+        status: income1.account_name === 'NEC' ? 'pass' : 'fail',
+        detail: `account_name: ${income1.account_name}`,
       });
 
-      // Test 6: getPercentageAccounts
-      const pctAccounts = await getPercentageAccounts(user.id);
+      // Test 4: getTransactionById
+      const found = await getTransactionById(income1.id);
       results.push({
-        name: 'getPercentageAccounts',
+        name: 'getTransactionById',
+        status: found !== null && found.id === income1.id ? 'pass' : 'fail',
+        detail: found ? `Trouvé: ${found.reason}` : 'Non trouvé',
+      });
+
+      // Test 5: createBulkTransactions (auto-allocation)
+      const parentId = income1.id;
+      const bulkData = [
+        {
+          user_id: user.id,
+          account_id: necAccount.id,
+          type: 'income' as const,
+          amount: 275000,
+          reason: 'Auto: NEC 55%',
+          date: '2025-01-20',
+          is_auto_allocated: true,
+          parent_transaction_id: parentId,
+        },
+        {
+          user_id: user.id,
+          account_id: ffaAccount.id,
+          type: 'income' as const,
+          amount: 50000,
+          reason: 'Auto: FFA 10%',
+          date: '2025-01-20',
+          is_auto_allocated: true,
+          parent_transaction_id: parentId,
+        },
+      ];
+      const bulkResult = await createBulkTransactions(bulkData);
+      results.push({
+        name: 'createBulkTransactions',
         status:
-          pctAccounts.length === 2 &&
-          pctAccounts.every((a) => a.type === 'percentage')
+          bulkResult.length === 2 &&
+          bulkResult[0].is_auto_allocated === 1 &&
+          bulkResult[0].parent_transaction_id === parentId
             ? 'pass'
             : 'fail',
-        detail: `${pctAccounts.length} comptes %: ${pctAccounts.map((a) => `${a.name}(${a.percentage}%)`).join(', ')}`,
+        detail: `${bulkResult.length} transactions créées, auto_allocated: ${bulkResult[0].is_auto_allocated}`,
       });
 
-      // Test 7: getUnrelatedAccounts
-      const freeAccounts = await getUnrelatedAccounts(user.id);
+      // Test 6: getChildTransactions
+      const children = await getChildTransactions(parentId);
       results.push({
-        name: 'getUnrelatedAccounts',
+        name: 'getChildTransactions',
+        status: children.length === 2 ? 'pass' : 'fail',
+        detail: `${children.length} enfants: ${children.map((c) => c.reason).join(', ')}`,
+      });
+
+      // Test 7: getTransactionsByUserId
+      const allTrans = await getTransactionsByUserId(user.id);
+      results.push({
+        name: 'getTransactionsByUserId',
+        status: allTrans.length === 4 ? 'pass' : 'fail',
+        detail: `${allTrans.length} transactions trouvées`,
+      });
+
+      // Test 8: getTransactionsByAccountId
+      const necTrans = await getTransactionsByAccountId(necAccount.id);
+      results.push({
+        name: 'getTransactionsByAccountId',
+        status: necTrans.length === 3 ? 'pass' : 'fail',
+        detail: `NEC: ${necTrans.length} transactions`,
+      });
+
+      // Test 9: Filtres — par type
+      const incomeOnly = await getTransactionsByUserId(user.id, {
+        type: 'income',
+      });
+      results.push({
+        name: 'Filter by type',
         status:
-          freeAccounts.length === 1 &&
-          freeAccounts[0].type === 'unrelated'
+          incomeOnly.length === 3 &&
+          incomeOnly.every((t) => t.type === 'income')
             ? 'pass'
             : 'fail',
-        detail: `${freeAccounts.length} comptes libres: ${freeAccounts.map((a) => a.name).join(', ')}`,
+        detail: `Income only: ${incomeOnly.length} (attendu: 3)`,
       });
 
-      // Test 8: getTotalPercentage
-      const totalPct = await getTotalPercentage(user.id);
+      // Test 10: Filtres — par date range
+      const dateFiltered = await getTransactionsByUserId(user.id, {
+        startDate: '2025-01-16',
+        endDate: '2025-01-20',
+      });
       results.push({
-        name: 'getTotalPercentage',
-        status: totalPct === 65 ? 'pass' : 'fail',
-        detail: `Total: ${totalPct}% (attendu: 65%)`,
+        name: 'Filter by date range',
+        status: dateFiltered.length === 3 ? 'pass' : 'fail',
+        detail: `16-20 Jan: ${dateFiltered.length} transactions (attendu: 3)`,
       });
 
-      // Test 9: updateAccount (nom + description)
-      await updateAccount(necAccount.id, {
-        name: 'NEC - Nécessités Modifié',
-        description: 'Description modifiée',
+      // Test 11: Filtres — par compte spécifique
+      const ffaOnly = await getTransactionsByUserId(user.id, {
+        accountId: ffaAccount.id,
       });
-      const updatedNec = await getAccountById(necAccount.id);
       results.push({
-        name: 'updateAccount',
+        name: 'Filter by accountId',
+        status: ffaOnly.length === 1 ? 'pass' : 'fail',
+        detail: `FFA: ${ffaOnly.length} transaction(s)`,
+      });
+
+      // Test 12: Filtres — par type de compte
+      const pctOnly = await getTransactionsByUserId(user.id, {
+        accountType: 'percentage',
+      });
+      results.push({
+        name: 'Filter by accountType',
+        status: pctOnly.length === 4 ? 'pass' : 'fail',
+        detail: `Percentage accounts: ${pctOnly.length} transactions`,
+      });
+
+      // Test 13: getRecentTransactions (limit)
+      const recent = await getRecentTransactions(user.id, 2);
+      results.push({
+        name: 'getRecentTransactions (limit 2)',
+        status: recent.length === 2 ? 'pass' : 'fail',
+        detail: `${recent.length} transactions récentes`,
+      });
+
+      // Test 14: getTotalIncome
+      const totalIncome = await getTotalIncome(
+        user.id,
+        '2025-01-01',
+        '2025-01-31'
+      );
+      results.push({
+        name: 'getTotalIncome',
+        status: totalIncome === 500000 ? 'pass' : 'fail',
+        detail: `Total income: ${totalIncome} (attendu: 500000, sans enfants)`,
+      });
+
+      // Test 15: getTotalExpense
+      const totalExpense = await getTotalExpense(
+        user.id,
+        '2025-01-01',
+        '2025-01-31'
+      );
+      results.push({
+        name: 'getTotalExpense',
+        status: totalExpense === 50000 ? 'pass' : 'fail',
+        detail: `Total expense: ${totalExpense} (attendu: 50000)`,
+      });
+
+      // Test 16: searchTransactions
+      const searchResult = await searchTransactions(user.id, 'Salaire');
+      results.push({
+        name: 'searchTransactions',
         status:
-          updatedNec !== null &&
-          updatedNec.name === 'NEC - Nécessités Modifié' &&
-          updatedNec.description === 'Description modifiée'
+          searchResult.length >= 1 &&
+          searchResult.some((t) => t.reason.includes('Salaire'))
             ? 'pass'
             : 'fail',
-        detail: updatedNec
-          ? `Nom: ${updatedNec.name}, Desc: ${updatedNec.description}`
+        detail: `Recherche "Salaire": ${searchResult.length} résultat(s)`,
+      });
+
+      // Test 17: searchTransactions par nom de compte
+      const searchByAccount = await searchTransactions(user.id, 'FFA');
+      results.push({
+        name: 'search by account name',
+        status: searchByAccount.length >= 1 ? 'pass' : 'fail',
+        detail: `Recherche "FFA": ${searchByAccount.length} résultat(s)`,
+      });
+
+      // Test 18: updateTransaction
+      await updateTransaction(expense1.id, {
+        amount: 75000,
+        reason: 'Courses modifiées',
+      });
+      const updated = await getTransactionById(expense1.id);
+      results.push({
+        name: 'updateTransaction',
+        status:
+          updated !== null &&
+          updated.amount === 75000 &&
+          updated.reason === 'Courses modifiées'
+            ? 'pass'
+            : 'fail',
+        detail: updated
+          ? `${updated.reason}: ${updated.amount}`
           : 'Non trouvé',
       });
 
-      // Test 10: updateBalance
-      await updateBalance(necAccount.id, 150000);
-      const balanceUpdated = await getAccountById(necAccount.id);
+      // Test 19: getTransactionCount
+      const count = await getTransactionCount(user.id);
       results.push({
-        name: 'updateBalance',
+        name: 'getTransactionCount',
+        status: count === 4 ? 'pass' : 'fail',
+        detail: `Count: ${count} (attendu: 4)`,
+      });
+
+      // Test 20: deleteTransaction (avec enfants)
+      await deleteTransaction(income1.id);
+      const afterDelete = await getTransactionsByUserId(user.id);
+      const childrenAfter = await getChildTransactions(income1.id);
+      results.push({
+        name: 'deleteTransaction (+ enfants)',
         status:
-          balanceUpdated !== null && balanceUpdated.balance === 150000
+          afterDelete.length === 1 && childrenAfter.length === 0
             ? 'pass'
             : 'fail',
-        detail: `Balance: ${balanceUpdated?.balance} (attendu: 150000)`,
+        detail: `Restantes: ${afterDelete.length} (attendu: 1), Enfants: ${childrenAfter.length} (attendu: 0)`,
       });
 
-      // Test 11: updatePercentage
-      await updatePercentage(necAccount.id, 50);
-      const pctUpdated = await getAccountById(necAccount.id);
-      results.push({
-        name: 'updatePercentage',
-        status:
-          pctUpdated !== null && pctUpdated.percentage === 50
-            ? 'pass'
-            : 'fail',
-        detail: `Percentage: ${pctUpdated?.percentage}% (attendu: 50%)`,
-      });
-
-      // Test 12: getTotalPercentage après modification
-      const newTotal = await getTotalPercentage(user.id);
-      results.push({
-        name: 'getTotalPercentage (après update)',
-        status: newTotal === 60 ? 'pass' : 'fail',
-        detail: `Total: ${newTotal}% (attendu: 60% → 50+10)`,
-      });
-
-      // Test 13: deleteAccount (soft delete)
-      await deleteAccount(savingsAccount.id);
-      const deletedAccount = await getAccountById(savingsAccount.id);
-      const activeAfterDelete = await getAccountsByUserId(user.id);
-      results.push({
-        name: 'deleteAccount (soft)',
-        status:
-          deletedAccount !== null &&
-          deletedAccount.is_active === 0 &&
-          activeAfterDelete.length === 2
-            ? 'pass'
-            : 'fail',
-        detail: `is_active: ${deletedAccount?.is_active}, actifs restants: ${activeAfterDelete.length}`,
-      });
-
-      // Test 14: getActiveAccountCount
-      const activeCount = await getActiveAccountCount(user.id);
-      results.push({
-        name: 'getActiveAccountCount',
-        status: activeCount === 2 ? 'pass' : 'fail',
-        detail: `Actifs: ${activeCount} (attendu: 2)`,
-      });
-
-      // Test 15: getPercentageAccountCount
-      const pctCount = await getPercentageAccountCount(user.id);
-      results.push({
-        name: 'getPercentageAccountCount',
-        status: pctCount === 2 ? 'pass' : 'fail',
-        detail: `Comptes %: ${pctCount} (attendu: 2)`,
-      });
-
-      // Test 16: Valeurs par défaut (icon, color)
-      const defaultAccount = await createAccount({
-        user_id: user.id,
-        name: 'Compte Default',
-        type: 'unrelated',
-      });
-      results.push({
-        name: 'Valeurs par défaut',
-        status:
-          defaultAccount.icon === 'wallet' &&
-          defaultAccount.color === '#6366F1'
-            ? 'pass'
-            : 'fail',
-        detail: `Icon: ${defaultAccount.icon}, Color: ${defaultAccount.color}`,
-      });
-
-      // Nettoyage complet
+      // Nettoyage
+      await db.runAsync('DELETE FROM transactions;');
       await hardDeleteAccount(necAccount.id);
       await hardDeleteAccount(ffaAccount.id);
-      await hardDeleteAccount(savingsAccount.id);
-      await hardDeleteAccount(defaultAccount.id);
       await deleteUser(user.id);
     } catch (error) {
       results.push({
@@ -290,7 +355,7 @@ export default function App(): JSX.Element {
       <StatusBar style="light" />
 
       <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test AccountRepository</Text>
+      <Text style={styles.subtitle}>Test TransactionRepository</Text>
 
       {status === 'loading' ? (
         <ActivityIndicator color="#6366F1" size="large" />
