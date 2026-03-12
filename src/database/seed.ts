@@ -1,5 +1,5 @@
+import { generateUUID } from '../utils/uuid';
 import { SQLiteDatabase } from 'expo-sqlite';
-import { v4 as uuidv4 } from 'uuid';
 import { colors } from '../theme/colors';
 
 export interface HarvEkerAccount {
@@ -68,7 +68,7 @@ export async function seedHarvEkerAccounts(
   console.log('[DB] Seeding Harv Eker accounts...');
 
   for (const account of HARV_EKER_ACCOUNTS) {
-    const id = uuidv4();
+    const id = generateUUID();
 
     await db.runAsync(
       `INSERT INTO accounts (id, user_id, name, type, percentage, balance, icon, color, description)
@@ -84,9 +84,7 @@ export async function seedHarvEkerAccounts(
       ]
     );
 
-    console.log(
-      `[DB] Created account: ${account.name} (${account.percentage}%)`
-    );
+    console.log(`[DB] Created account: ${account.name} (${account.percentage}%)`);
   }
 
   console.log('[DB] Harv Eker accounts seeded successfully');
