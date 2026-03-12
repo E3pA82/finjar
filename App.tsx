@@ -6,380 +6,414 @@ import {
   View,
   ScrollView,
   ActivityIndicator,
+  TouchableOpacity,
 } from 'react-native';
-import { getDatabase } from './src/database/connection';
-import { runMigrations } from './src/database/migrations';
-import { createUser, deleteUser } from './src/database/repositories/userRepository';
-import { getAccountById } from './src/database/repositories/accountRepository';
-import { getChildTransactions } from './src/database/repositories/transactionRepository';
-import {
-  createPercentageAccount,
-  createUnrelatedAccount,
-} from './src/services/accountService';
-import {
-  addIncome,
-  addExpense,
-  editTransaction,
-  removeTransaction,
-  getTransactionsWithFilters,
-  getDashboardStats,
-} from './src/services/transactionService';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { DataProvider, useData } from './src/context/DataContext';
+import { CurrencyProvider, useCurrency } from './src/context/CurrencyContext';
 
-interface TestResult {
-  name: string;
-  status: 'pass' | 'fail';
-  detail: string;
-}
+function AppContent() {
+  const {
+    user,
+    isLoading: authLoading,
+    isAuthenticated,
+    login,
+    register,
+    logout,
+  } = useAuth();
+  const {
+    accounts,
+    percentageAccounts,
+    unrelatedAccounts,
+    accountSummary,
+    recentTransactions,
+    dashboardStats,
+    isLoading: dataLoading,
+    refreshAll,
+  } = useData();
+  const { formatAmount } = useCurrency();
 
-export default function App(): JSX.Element {
-  const [status, setStatus] = useState<'loading' | 'done'>('loading');
-  const [tests, setTests] = useState<TestResult[]>([]);
+  const [step, setStep] = useState<'loading' | 'auth' | 'data'>('loading');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    runTests();
-  }, []);
-
-  async function runTests() {
-    const results: TestResult[] = [];
-
-    try {
-      const db = await getDatabase();
-      await runMigrations(db);
-
-      // Nettoyer
-      await db.runAsync('DELETE FROM transactions;');
-      await db.runAsync('DELETE FROM accounts;');
-      await db.runAsync('DELETE FROM settings;');
-      await db.runAsync('DELETE FROM users;');
-
-      const user = await createUser('TestTrans', 'trans@test.com', 'hash');
-
-      // Créer les comptes Harv Eker
-      const nec = await createPercentageAccount(user.id, 'NEC', 55, undefined, 'home', '#6366F1');
-      const ffa = await createPercentageAccount(user.id, 'FFA', 10, undefined, 'trending-up', '#EC4899');
-      const edu = await createPercentageAccount(user.id, 'EDU', 10, undefined, 'school', '#10B981');
-      const play = await createPercentageAccount(user.id, 'PLAY', 10, undefined, 'game-controller', '#3B82F6');
-      const ltss = await createPercentageAccount(user.id, 'LTSS', 10, undefined, 'shield-checkmark', '#F59E0B');
-      const give = await createPercentageAccount(user.id, 'GIVE', 5, undefined, 'heart', '#8B5CF6');
-      const savings = await createUnrelatedAccount(user.id, 'Épargne', 'save', '#06B6D4');
-
-      results.push({
-        name: 'Setup',
-        status: 'pass',
-        detail: '6 comptes % + 1 libre créés',
-      });
-
-      const today = new Date().toISOString().split('T')[0];
-
-      // Test 1: addIncome auto-alloué
-      const { parent: incomeParent, children: incomeChildren } = await addIncome(
-        user.id, 1000000, 'Salaire Janvier', today, true
-      );
-      results.push({
-        name: 'addIncome auto-alloué',
-        status:
-          incomeParent.amount === 1000000 &&
-          incomeParent.is_auto_allocated === 1 &&
-          incomeChildren.length === 6
-            ? 'pass'
-            : 'fail',
-        detail: `Parent: ${incomeParent.amount}, Enfants: ${incomeChildren.length}`,
-      });
-
-      // Test 2: Vérifier les montants auto-alloués
-      const necAfter = await getAccountById(nec.id);
-      const ffaAfter = await getAccountById(ffa.id);
-      const giveAfter = await getAccountById(give.id);
-      const necExpected = 550000; // 55%
-      const ffaExpected = 100000; // 10%
-      const giveExpected = 50000;  // 5%
-      results.push({
-        name: 'Montants auto-alloués',
-        status:
-          necAfter?.balance === necExpected &&
-          ffaAfter?.balance === ffaExpected &&
-          giveAfter?.balance === giveExpected
-            ? 'pass'
-            : 'fail',
-        detail: `NEC: ${necAfter?.balance} (${necExpected}), FFA: ${ffaAfter?.balance} (${ffaExpected}), GIVE: ${giveAfter?.balance} (${giveExpected})`,
-      });
-
-      // Test 3: Total des soldes = montant du revenu
-      const allAfter = await Promise.all([
-        getAccountById(nec.id),
-        getAccountById(ffa.id),
-        getAccountById(edu.id),
-        getAccountById(play.id),
-        getAccountById(ltss.id),
-        getAccountById(give.id),
-      ]);
-      const totalAllocated = allAfter.reduce((s, a) => s + (a?.balance ?? 0), 0);
-      results.push({
-        name: 'Total alloué = revenu',
-        status: totalAllocated === 1000000 ? 'pass' : 'fail',
-        detail: `Total: ${totalAllocated} (attendu: 1000000)`,
-      });
-
-      // Test 4: addIncome vers un compte spécifique
-      const { parent: incomeSpecific } = await addIncome(
-        user.id, 200000, 'Bonus', today, false, savings.id
-      );
-      const savingsAfter = await getAccountById(savings.id);
-      results.push({
-        name: 'addIncome compte spécifique',
-        status:
-          incomeSpecific.account_id === savings.id &&
-          incomeSpecific.is_auto_allocated === 0 &&
-          savingsAfter?.balance === 200000
-            ? 'pass'
-            : 'fail',
-        detail: `Savings balance: ${savingsAfter?.balance}`,
-      });
-
-      // Test 5: addExpense
-      const { transaction: expense1, warning: warn1 } = await addExpense(
-        user.id, nec.id, 100000, 'Loyer', today
-      );
-      const necAfterExpense = await getAccountById(nec.id);
-      results.push({
-        name: 'addExpense',
-        status:
-          expense1.type === 'expense' &&
-          expense1.amount === 100000 &&
-          necAfterExpense?.balance === 450000 &&
-          warn1 === null
-            ? 'pass'
-            : 'fail',
-        detail: `NEC: ${necAfterExpense?.balance} (550000 - 100000 = 450000)`,
-      });
-
-      // Test 6: addExpense avec avertissement (dépassement)
-      const { warning: warn2 } = await addExpense(
-        user.id, give.id, 100000, 'Don important', today
-      );
-      const giveAfterOver = await getAccountById(give.id);
-      results.push({
-        name: 'addExpense (dépassement)',
-        status:
-          warn2 !== null &&
-          warn2.includes('dépasse') &&
-          giveAfterOver?.balance === -50000
-            ? 'pass'
-            : 'fail',
-        detail: `Warning: "${warn2?.substring(0, 50)}...", GIVE balance: ${giveAfterOver?.balance}`,
-      });
-
-      // Test 7: editTransaction (simple)
-      await editTransaction(expense1.id, { amount: 150000, reason: 'Loyer modifié' });
-      const necAfterEdit = await getAccountById(nec.id);
-      results.push({
-        name: 'editTransaction (simple)',
-        status: necAfterEdit?.balance === 400000 ? 'pass' : 'fail',
-        detail: `NEC: ${necAfterEdit?.balance} (550000 - 150000 = 400000)`,
-      });
-
-      // Test 8: editTransaction auto-allouée (changer montant parent)
-      await editTransaction(incomeParent.id, { amount: 2000000 });
-      const necAfterEditAuto = await getAccountById(nec.id);
-      const ffaAfterEditAuto = await getAccountById(ffa.id);
-      // NEC devrait avoir : (2000000 * 55% = 1100000) - 150000 (dépense) = 950000
-      // FFA devrait avoir : 2000000 * 10% = 200000
-      results.push({
-        name: 'editTransaction (auto-allouée)',
-        status:
-          necAfterEditAuto?.balance === 950000 &&
-          ffaAfterEditAuto?.balance === 200000
-            ? 'pass'
-            : 'fail',
-        detail: `NEC: ${necAfterEditAuto?.balance} (attendu: 950000), FFA: ${ffaAfterEditAuto?.balance} (attendu: 200000)`,
-      });
-
-      // Test 9: Interdire modification d'enfant auto-alloué
-      const children = await getChildTransactions(incomeParent.id);
-      let childEditError = '';
-      try {
-        await editTransaction(children[0].id, { amount: 999 });
-      } catch (e: any) {
-        childEditError = e.message;
-      }
-      results.push({
-        name: 'Interdire edit enfant',
-        status: childEditError.includes('auto-allocation') ? 'pass' : 'fail',
-        detail: `Erreur: "${childEditError.substring(0, 50)}..."`,
-      });
-
-      // Test 10: Interdire suppression d'enfant
-      let childDelError = '';
-      try {
-        await removeTransaction(children[0].id);
-      } catch (e: any) {
-        childDelError = e.message;
-      }
-      results.push({
-        name: 'Interdire suppr enfant',
-        status: childDelError.includes('auto-allocation') ? 'pass' : 'fail',
-        detail: `Erreur: "${childDelError.substring(0, 50)}..."`,
-      });
-
-      // Test 11: removeTransaction (simple)
-      const necBeforeDel = await getAccountById(nec.id);
-      await removeTransaction(expense1.id);
-      const necAfterDel = await getAccountById(nec.id);
-      results.push({
-        name: 'removeTransaction (simple)',
-        status:
-          necAfterDel?.balance === (necBeforeDel?.balance ?? 0) + 150000
-            ? 'pass'
-            : 'fail',
-        detail: `NEC: ${necBeforeDel?.balance} → ${necAfterDel?.balance} (+150000 restauré)`,
-      });
-
-      // Test 12: removeTransaction auto-allouée (parent)
-      await removeTransaction(incomeParent.id);
-      const necAfterDelAuto = await getAccountById(nec.id);
-      const ffaAfterDelAuto = await getAccountById(ffa.id);
-      results.push({
-        name: 'removeTransaction (auto-allouée)',
-        status:
-          necAfterDelAuto?.balance === 0 &&
-          ffaAfterDelAuto?.balance === 0
-            ? 'pass'
-            : 'fail',
-        detail: `NEC: ${necAfterDelAuto?.balance}, FFA: ${ffaAfterDelAuto?.balance} (attendu: 0, 0)`,
-      });
-
-      // Test 13: Enfants supprimés aussi
-      const childrenAfterDel = await getChildTransactions(incomeParent.id);
-      results.push({
-        name: 'Enfants supprimés',
-        status: childrenAfterDel.length === 0 ? 'pass' : 'fail',
-        detail: `Enfants restants: ${childrenAfterDel.length}`,
-      });
-
-      // Ajouter des données pour les tests filtres et dashboard
-      await addIncome(user.id, 500000, 'Salaire Fév', today, true);
-      await addExpense(user.id, nec.id, 50000, 'Courses', today);
-      await addIncome(user.id, 100000, 'Freelance', today, false, savings.id);
-
-      // Test 14: getTransactionsWithFilters
-      const { data: allTrans, total } = await getTransactionsWithFilters(user.id, {});
-      results.push({
-        name: 'getTransactionsWithFilters',
-        status:
-          allTrans.length >= 3 &&
-          allTrans.every((t) => !t.parent_transaction_id)
-            ? 'pass'
-            : 'fail',
-        detail: `${allTrans.length} transactions (sans enfants), total: ${total}`,
-      });
-
-      // Test 15: Filtre par type
-      const { data: incomeFiltered } = await getTransactionsWithFilters(user.id, {
-        type: 'income',
-      });
-      results.push({
-        name: 'Filtre type=income',
-        status: incomeFiltered.every((t) => t.type === 'income') ? 'pass' : 'fail',
-        detail: `${incomeFiltered.length} revenus`,
-      });
-
-      // Test 16: Filtre par compte
-      const { data: savingsFiltered } = await getTransactionsWithFilters(user.id, {
-        accountId: savings.id,
-      });
-      results.push({
-        name: 'Filtre par compte',
-        status: savingsFiltered.length >= 1 ? 'pass' : 'fail',
-        detail: `Savings: ${savingsFiltered.length} transaction(s)`,
-      });
-
-      // Test 17: getDashboardStats
-      const stats = await getDashboardStats(user.id);
-      results.push({
-        name: 'getDashboardStats',
-        status:
-          stats.totalBalance > 0 &&
-          stats.income30d > 0 &&
-          stats.expense30d > 0 &&
-          stats.accountBalances.length >= 7
-            ? 'pass'
-            : 'fail',
-        detail: `Balance: ${stats.totalBalance}, In: ${stats.income30d}, Out: ${stats.expense30d}, Net: ${stats.netFlow}, Comptes: ${stats.accountBalances.length}`,
-      });
-
-      // Test 18: Net flow correct
-      results.push({
-        name: 'Net flow correct',
-        status: stats.netFlow === stats.income30d - stats.expense30d ? 'pass' : 'fail',
-        detail: `${stats.income30d} - ${stats.expense30d} = ${stats.netFlow}`,
-      });
-
-      // Nettoyage
-      await db.runAsync('DELETE FROM transactions;');
-      await db.runAsync('DELETE FROM accounts;');
-      await deleteUser(user.id);
-    } catch (error) {
-      results.push({
-        name: 'Error',
-        status: 'fail',
-        detail: String(error),
-      });
+    if (!authLoading) {
+      setStep(isAuthenticated ? 'data' : 'auth');
     }
+  }, [authLoading, isAuthenticated]);
 
-    setTests(results);
-    setStatus('done');
+  async function handleRegister() {
+    try {
+      setError('');
+      await register('DemoUser', 'demo@finjar.com', 'password123', 'MGA', true);
+    } catch (e: any) {
+      // Si l'utilisateur existe déjà, se connecter
+      try {
+        await login('demo@finjar.com', 'password123');
+      } catch (e2: any) {
+        setError(e2.message);
+      }
+    }
   }
 
-  const passCount = tests.filter((t) => t.status === 'pass').length;
-  const failCount = tests.filter((t) => t.status === 'fail').length;
+  async function handleLogout() {
+    await logout();
+  }
+
+  if (authLoading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color="#6366F1" size="large" />
+        <Text style={styles.loadingText}>Initialisation...</Text>
+      </View>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>FinJar</Text>
+        <Text style={styles.subtitle}>Test Contextes</Text>
+
+        <TouchableOpacity style={styles.button} onPress={handleRegister}>
+          <Text style={styles.buttonText}>S'inscrire / Se connecter (Demo)</Text>
+        </TouchableOpacity>
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
-      <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test TransactionService</Text>
 
-      {status === 'loading' ? (
-        <ActivityIndicator color="#6366F1" size="large" />
+      <View style={styles.header}>
+        <Text style={styles.title}>FinJar</Text>
+        <Text style={styles.welcomeText}>Bonjour, {user?.username} !</Text>
+      </View>
+
+      {dataLoading ? (
+        <ActivityIndicator color="#6366F1" size="large" style={{ marginTop: 40 }} />
       ) : (
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-          <View style={styles.summary}>
-            <Text style={[styles.summaryText, { color: failCount === 0 ? '#22C55E' : '#EF4444' }]}>
-              ✓ {passCount} passés   ✗ {failCount} échoués
+          {/* Dashboard Stats */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Dashboard</Text>
+            <Text style={styles.statAmount}>
+              {formatAmount(dashboardStats?.totalBalance ?? 0)}
             </Text>
-          </View>
+            <Text style={styles.statLabel}>Solde total</Text>
 
-          {tests.map((test, index) => (
-            <View
-              key={index}
-              style={[styles.testRow, { borderLeftColor: test.status === 'pass' ? '#22C55E' : '#EF4444' }]}
-            >
-              <Text style={[styles.testIcon, { color: test.status === 'pass' ? '#22C55E' : '#EF4444' }]}>
-                {test.status === 'pass' ? '✓' : '✗'}
-              </Text>
-              <View style={styles.testInfo}>
-                <Text style={styles.testName}>{test.name}</Text>
-                <Text style={styles.testDetail}>{test.detail}</Text>
+            <View style={styles.statsRow}>
+              <View style={styles.statBox}>
+                <Text style={[styles.statValue, { color: '#22C55E' }]}>
+                  {formatAmount(dashboardStats?.income30d ?? 0)}
+                </Text>
+                <Text style={styles.statLabel}>Entrées 30j</Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={[styles.statValue, { color: '#EF4444' }]}>
+                  {formatAmount(dashboardStats?.expense30d ?? 0)}
+                </Text>
+                <Text style={styles.statLabel}>Sorties 30j</Text>
               </View>
             </View>
-          ))}
+          </View>
+
+          {/* Comptes */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Comptes ({accounts.length})
+            </Text>
+            <Text style={styles.statLabel}>
+              {percentageAccounts.length} à pourcentage · {unrelatedAccounts.length} libres
+            </Text>
+            <Text style={styles.statLabel}>
+              Total %: {accountSummary?.totalPercentage ?? 0}%
+            </Text>
+
+            {percentageAccounts.map((acc) => (
+              <View key={acc.id} style={styles.accountRow}>
+                <View style={[styles.dot, { backgroundColor: acc.color }]} />
+                <Text style={styles.accountName}>{acc.name}</Text>
+                <Text style={styles.accountPct}>{acc.percentage}%</Text>
+                <Text style={styles.accountBalance}>
+                  {formatAmount(acc.balance)}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          {/* Transactions récentes */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Transactions récentes ({recentTransactions.length})
+            </Text>
+
+            {recentTransactions.length === 0 ? (
+              <Text style={styles.emptyText}>Aucune transaction</Text>
+            ) : (
+              recentTransactions.map((t) => (
+                <View key={t.id} style={styles.transRow}>
+                  <Text
+                    style={[
+                      styles.transType,
+                      { color: t.type === 'income' ? '#22C55E' : '#EF4444' },
+                    ]}
+                  >
+                    {t.type === 'income' ? '↑' : '↓'}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.transReason}>{t.reason}</Text>
+                    <Text style={styles.transAccount}>{t.account_name}</Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.transAmount,
+                      { color: t.type === 'income' ? '#22C55E' : '#EF4444' },
+                    ]}
+                  >
+                    {t.type === 'income' ? '+' : '-'}
+                    {formatAmount(t.amount)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          {/* Tests résumé */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Vérifications</Text>
+
+            <TestLine
+              name="Auth fonctionnel"
+              pass={isAuthenticated && user !== null}
+            />
+            <TestLine
+              name="User chargé"
+              pass={user?.username === 'DemoUser'}
+            />
+            <TestLine
+              name="Comptes Harv Eker créés"
+              pass={percentageAccounts.length === 6}
+            />
+            <TestLine
+              name="Total % = 100"
+              pass={accountSummary?.totalPercentage === 100}
+            />
+            <TestLine
+              name="Dashboard stats chargés"
+              pass={dashboardStats !== null}
+            />
+            <TestLine
+              name="Devise MGA"
+              pass={user?.selected_currency === 'MGA'}
+            />
+          </View>
+
+          {/* Bouton déconnexion */}
+          <TouchableOpacity
+            style={[styles.button, { backgroundColor: '#EF4444', marginTop: 8 }]}
+            onPress={handleLogout}
+          >
+            <Text style={styles.buttonText}>Se déconnecter</Text>
+          </TouchableOpacity>
+
+          {/* Bouton refresh */}
+          <TouchableOpacity
+            style={[styles.button, { backgroundColor: '#334155', marginTop: 8 }]}
+            onPress={refreshAll}
+          >
+            <Text style={styles.buttonText}>Rafraîchir les données</Text>
+          </TouchableOpacity>
         </ScrollView>
       )}
     </View>
   );
 }
 
+function TestLine({ name, pass }: { name: string; pass: boolean }) {
+  return (
+    <View style={styles.testLine}>
+      <Text style={{ color: pass ? '#22C55E' : '#EF4444', fontSize: 16, marginRight: 8 }}>
+        {pass ? '✓' : '✗'}
+      </Text>
+      <Text style={{ color: '#F8FAFC', fontSize: 14 }}>{name}</Text>
+    </View>
+  );
+}
+
+export default function App(): JSX.Element {
+  return (
+    <AuthProvider>
+      <CurrencyProvider>
+        <DataProvider>
+          <AppContent />
+        </DataProvider>
+      </CurrencyProvider>
+    </AuthProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F172A', paddingTop: 60, paddingHorizontal: 16 },
-  title: { fontSize: 32, fontWeight: 'bold', color: '#e94560', textAlign: 'center', marginBottom: 4 },
-  subtitle: { fontSize: 16, color: '#94A3B8', textAlign: 'center', marginBottom: 20 },
+  center: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    paddingTop: 60,
+  },
+  header: {
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#e94560',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#94A3B8',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  welcomeText: {
+    fontSize: 16,
+    color: '#94A3B8',
+    textAlign: 'center',
+  },
+  loadingText: {
+    color: '#94A3B8',
+    marginTop: 12,
+    fontSize: 16,
+  },
   scrollView: { flex: 1 },
-  scrollContent: { paddingBottom: 40 },
-  summary: { backgroundColor: '#1E293B', borderRadius: 12, padding: 16, marginBottom: 16, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
-  summaryText: { fontSize: 18, fontWeight: '600' },
-  testRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', borderRadius: 10, padding: 12, marginBottom: 8, borderLeftWidth: 4 },
-  testIcon: { fontSize: 20, marginRight: 12 },
-  testInfo: { flex: 1 },
-  testName: { color: '#F8FAFC', fontSize: 15, fontWeight: '600', marginBottom: 2 },
-  testDetail: { color: '#94A3B8', fontSize: 12 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 40 },
+  card: {
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#F8FAFC',
+    marginBottom: 12,
+  },
+  statAmount: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#F8FAFC',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 12,
+  },
+  statBox: {
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  statLabel: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 8,
+  },
+  accountName: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 14,
+  },
+  accountPct: {
+    color: '#94A3B8',
+    fontSize: 13,
+    marginRight: 12,
+  },
+  accountBalance: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  transRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  transType: {
+    fontSize: 20,
+    marginRight: 10,
+    fontWeight: '700',
+  },
+  transReason: {
+    color: '#F8FAFC',
+    fontSize: 14,
+  },
+  transAccount: {
+    color: '#64748B',
+    fontSize: 12,
+  },
+  transAmount: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  emptyText: {
+    color: '#64748B',
+    textAlign: 'center',
+    paddingVertical: 16,
+  },
+  testLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  button: {
+    backgroundColor: '#6366F1',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  errorText: {
+    color: '#EF4444',
+    marginTop: 12,
+    textAlign: 'center',
+  },
 });

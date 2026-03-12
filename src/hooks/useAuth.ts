@@ -1,2 +1,1 @@
-// TODO: Phase 3 — Hook Auth
-export {};
+export { useAuth } from '../context/AuthContext';
