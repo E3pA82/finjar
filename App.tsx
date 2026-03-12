@@ -5,167 +5,249 @@ import {
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
+  ActivityIndicator,
 } from 'react-native';
-import { CurrencyProvider, useCurrency } from './src/context/CurrencyContext';
+import { getDatabase } from './src/database/connection';
+import { runMigrations } from './src/database/migrations';
+import { deleteUser } from './src/database/repositories/userRepository';
 import {
-  getAllCurrencies,
-  getCurrencyByCode,
-  getDefaultCurrency,
-  formatAmount,
-  searchCurrencies,
-} from './src/services/currencyService';
+  hashPassword,
+  verifyPassword,
+  register,
+  login,
+  saveSession,
+  getStoredSession,
+  clearSession,
+  updateProfile,
+  changePassword,
+  logout,
+} from './src/services/authService';
 
-function CurrencyTests() {
-  const { currency, setCurrency, formatAmount: ctxFormat } = useCurrency();
+interface TestResult {
+  name: string;
+  status: 'pass' | 'fail';
+  detail: string;
+}
 
-  interface TestResult {
-    name: string;
-    status: 'pass' | 'fail';
-    detail: string;
-  }
-
+export default function App(): JSX.Element {
+  const [status, setStatus] = useState<'loading' | 'done'>('loading');
   const [tests, setTests] = useState<TestResult[]>([]);
-  const [selectedDemo, setSelectedDemo] = useState<string>('MGA');
 
   useEffect(() => {
     runTests();
   }, []);
 
-  function runTests() {
+  async function runTests() {
     const results: TestResult[] = [];
 
-    // Test 1: getAllCurrencies
-    const all = getAllCurrencies();
-    results.push({
-      name: 'getAllCurrencies',
-      status: all.length >= 14 ? 'pass' : 'fail',
-      detail: `${all.length} devises chargées`,
-    });
+    try {
+      // Init DB
+      const db = await getDatabase();
+      await runMigrations(db);
 
-    // Test 2: MGA en premier
-    results.push({
-      name: 'MGA en premier',
-      status: all[0].code === 'MGA' ? 'pass' : 'fail',
-      detail: `Première: ${all[0].code} (${all[0].name})`,
-    });
+      // Nettoyer
+      await db.runAsync('DELETE FROM transactions;');
+      await db.runAsync('DELETE FROM accounts;');
+      await db.runAsync('DELETE FROM settings;');
+      await db.runAsync('DELETE FROM users;');
+      await clearSession();
 
-    // Test 3: getDefaultCurrency
-    const def = getDefaultCurrency();
-    results.push({
-      name: 'getDefaultCurrency',
-      status: def.code === 'MGA' && def.symbol === 'Ar' ? 'pass' : 'fail',
-      detail: `${def.code} - ${def.symbol} - ${def.name}`,
-    });
+      results.push({
+        name: 'Setup',
+        status: 'pass',
+        detail: 'DB initialisée, données nettoyées',
+      });
 
-    // Test 4: getCurrencyByCode
-    const eur = getCurrencyByCode('EUR');
-    results.push({
-      name: 'getCurrencyByCode EUR',
-      status: eur.code === 'EUR' && eur.symbol === '€' ? 'pass' : 'fail',
-      detail: `${eur.code} - ${eur.symbol} - ${eur.name}`,
-    });
+      // Test 1: hashPassword
+      const hash = await hashPassword('mypassword');
+      results.push({
+        name: 'hashPassword',
+        status: hash.includes(':') && hash.length > 60 ? 'pass' : 'fail',
+        detail: `Hash: ${hash.substring(0, 40)}...`,
+      });
 
-    // Test 5: getCurrencyByCode case insensitive
-    const usd = getCurrencyByCode('usd');
-    results.push({
-      name: 'getCurrencyByCode (case)',
-      status: usd.code === 'USD' ? 'pass' : 'fail',
-      detail: `"usd" → ${usd.code}`,
-    });
+      // Test 2: verifyPassword (correct)
+      const isValid = await verifyPassword('mypassword', hash);
+      results.push({
+        name: 'verifyPassword (correct)',
+        status: isValid === true ? 'pass' : 'fail',
+        detail: `Résultat: ${isValid}`,
+      });
 
-    // Test 6: getCurrencyByCode fallback
-    const unknown = getCurrencyByCode('FAKE');
-    results.push({
-      name: 'getCurrencyByCode (fallback)',
-      status: unknown.code === 'MGA' ? 'pass' : 'fail',
-      detail: `"FAKE" → ${unknown.code} (fallback MGA)`,
-    });
+      // Test 3: verifyPassword (incorrect)
+      const isInvalid = await verifyPassword('wrongpassword', hash);
+      results.push({
+        name: 'verifyPassword (incorrect)',
+        status: isInvalid === false ? 'pass' : 'fail',
+        detail: `Résultat: ${isInvalid} (attendu: false)`,
+      });
 
-    // Test 7: formatAmount MGA
-    const fmtMga = formatAmount(1500000, 'MGA');
-    results.push({
-      name: 'formatAmount MGA',
-      status: fmtMga === '1 500 000 Ar' ? 'pass' : 'fail',
-      detail: `${fmtMga}`,
-    });
+      // Test 4: Hash unique (salt différent)
+      const hash2 = await hashPassword('mypassword');
+      results.push({
+        name: 'Hash unique (salt)',
+        status: hash !== hash2 ? 'pass' : 'fail',
+        detail: `Hash1 ≠ Hash2: ${hash !== hash2}`,
+      });
 
-    // Test 8: formatAmount EUR
-    const fmtEur = formatAmount(2500, 'EUR');
-    results.push({
-      name: 'formatAmount EUR',
-      status: fmtEur === '2 500 €' ? 'pass' : 'fail',
-      detail: `${fmtEur}`,
-    });
+      // Test 5: register
+      const user = await register('TestAuth', 'auth@test.com', 'password123');
+      results.push({
+        name: 'register',
+        status:
+          user.username === 'TestAuth' &&
+          user.email === 'auth@test.com' &&
+          user.selected_currency === 'MGA'
+            ? 'pass'
+            : 'fail',
+        detail: `${user.username} - ${user.email} - ${user.selected_currency}`,
+      });
 
-    // Test 9: formatAmount USD
-    const fmtUsd = formatAmount(1234, 'USD');
-    results.push({
-      name: 'formatAmount USD',
-      status: fmtUsd === '$1 234' ? 'pass' : 'fail',
-      detail: `${fmtUsd}`,
-    });
+      // Test 6: register email dupliqué
+      let dupError = '';
+      try {
+        await register('Other', 'auth@test.com', 'pass123');
+      } catch (e: any) {
+        dupError = e.message;
+      }
+      results.push({
+        name: 'register (email dupliqué)',
+        status: dupError === 'Cet email est déjà utilisé' ? 'pass' : 'fail',
+        detail: `Erreur: "${dupError}"`,
+      });
 
-    // Test 10: formatAmount négatif
-    const fmtNeg = formatAmount(-75000, 'MGA');
-    results.push({
-      name: 'formatAmount négatif',
-      status: fmtNeg === '-75 000 Ar' ? 'pass' : 'fail',
-      detail: `${fmtNeg}`,
-    });
+      // Test 7: register username dupliqué
+      let dupNameError = '';
+      try {
+        await register('TestAuth', 'other@test.com', 'pass123');
+      } catch (e: any) {
+        dupNameError = e.message;
+      }
+      results.push({
+        name: 'register (username dupliqué)',
+        status: dupNameError === "Ce nom d'utilisateur est déjà pris" ? 'pass' : 'fail',
+        detail: `Erreur: "${dupNameError}"`,
+      });
 
-    // Test 11: formatAmount GBP
-    const fmtGbp = formatAmount(999, 'GBP');
-    results.push({
-      name: 'formatAmount GBP',
-      status: fmtGbp === '£999' ? 'pass' : 'fail',
-      detail: `${fmtGbp}`,
-    });
+      // Test 8: Session sauvegardée après register
+      const session = await getStoredSession();
+      results.push({
+        name: 'Session après register',
+        status: session !== null && session.id === user.id ? 'pass' : 'fail',
+        detail: session ? `Session: ${session.username}` : 'Pas de session',
+      });
 
-    // Test 12: formatAmount XOF
-    const fmtXof = formatAmount(50000, 'XOF');
-    results.push({
-      name: 'formatAmount XOF',
-      status: fmtXof === '50 000 FCFA' ? 'pass' : 'fail',
-      detail: `${fmtXof}`,
-    });
+      // Test 9: logout
+      await logout();
+      const noSession = await getStoredSession();
+      results.push({
+        name: 'logout',
+        status: noSession === null ? 'pass' : 'fail',
+        detail: `Session après logout: ${noSession}`,
+      });
 
-    // Test 13: searchCurrencies
-    const searchFranc = searchCurrencies('franc');
-    results.push({
-      name: 'searchCurrencies "franc"',
-      status: searchFranc.length >= 3 ? 'pass' : 'fail',
-      detail: `${searchFranc.length} résultats: ${searchFranc.map((c) => c.code).join(', ')}`,
-    });
+      // Test 10: login correct
+      const loggedIn = await login('auth@test.com', 'password123');
+      results.push({
+        name: 'login (correct)',
+        status: loggedIn.username === 'TestAuth' ? 'pass' : 'fail',
+        detail: `Connecté: ${loggedIn.username}`,
+      });
 
-    // Test 14: searchCurrencies vide
-    const searchEmpty = searchCurrencies('');
-    results.push({
-      name: 'searchCurrencies vide',
-      status: searchEmpty.length === getAllCurrencies().length ? 'pass' : 'fail',
-      detail: `${searchEmpty.length} résultats (toutes)`,
-    });
+      // Test 11: Session après login
+      const sessionAfterLogin = await getStoredSession();
+      results.push({
+        name: 'Session après login',
+        status:
+          sessionAfterLogin !== null && sessionAfterLogin.id === user.id
+            ? 'pass'
+            : 'fail',
+        detail: sessionAfterLogin
+          ? `Session: ${sessionAfterLogin.username}`
+          : 'Pas de session',
+      });
 
-    // Test 15: Context currency
-    results.push({
-      name: 'Context currency',
-      status: currency.code === 'MGA' ? 'pass' : 'fail',
-      detail: `Context: ${currency.code} - ${currency.symbol}`,
-    });
+      // Test 12: login mauvais email
+      let loginError1 = '';
+      try {
+        await login('wrong@test.com', 'password123');
+      } catch (e: any) {
+        loginError1 = e.message;
+      }
+      results.push({
+        name: 'login (mauvais email)',
+        status: loginError1 === 'Email ou mot de passe incorrect' ? 'pass' : 'fail',
+        detail: `Erreur: "${loginError1}"`,
+      });
 
-    // Test 16: Context formatAmount
-    const ctxFmt = ctxFormat(300000);
-    results.push({
-      name: 'Context formatAmount',
-      status: ctxFmt === '300 000 Ar' ? 'pass' : 'fail',
-      detail: `${ctxFmt}`,
-    });
+      // Test 13: login mauvais mdp
+      let loginError2 = '';
+      try {
+        await login('auth@test.com', 'wrongpassword');
+      } catch (e: any) {
+        loginError2 = e.message;
+      }
+      results.push({
+        name: 'login (mauvais mdp)',
+        status: loginError2 === 'Email ou mot de passe incorrect' ? 'pass' : 'fail',
+        detail: `Erreur: "${loginError2}"`,
+      });
+
+      // Test 14: updateProfile
+      const updated = await updateProfile(user.id, {
+        username: 'TestAuthUpdated',
+      });
+      results.push({
+        name: 'updateProfile',
+        status: updated.username === 'TestAuthUpdated' ? 'pass' : 'fail',
+        detail: `Username: ${updated.username}`,
+      });
+
+      // Test 15: changePassword
+      await changePassword(user.id, 'password123', 'newpassword456');
+      const loginNew = await login('auth@test.com', 'newpassword456');
+      results.push({
+        name: 'changePassword',
+        status: loginNew.username === 'TestAuthUpdated' ? 'pass' : 'fail',
+        detail: `Login avec nouveau mdp: ${loginNew.username}`,
+      });
+
+      // Test 16: changePassword mauvais ancien mdp
+      let changePwError = '';
+      try {
+        await changePassword(user.id, 'wrongold', 'whatever');
+      } catch (e: any) {
+        changePwError = e.message;
+      }
+      results.push({
+        name: 'changePassword (mauvais ancien)',
+        status: changePwError === 'Mot de passe actuel incorrect' ? 'pass' : 'fail',
+        detail: `Erreur: "${changePwError}"`,
+      });
+
+      // Test 17: register avec devise custom
+      const user2 = await register('EuroUser', 'euro@test.com', 'pass123', 'EUR');
+      results.push({
+        name: 'register (devise EUR)',
+        status: user2.selected_currency === 'EUR' ? 'pass' : 'fail',
+        detail: `Devise: ${user2.selected_currency}`,
+      });
+
+      // Nettoyage
+      await logout();
+      await deleteUser(user.id);
+      await deleteUser(user2.id);
+    } catch (error) {
+      results.push({
+        name: 'Error',
+        status: 'fail',
+        detail: String(error),
+      });
+    }
 
     setTests(results);
+    setStatus('done');
   }
-
-  const demoCurrencies = ['MGA', 'EUR', 'USD', 'GBP', 'XOF'];
-  const demoAmount = 1500000;
 
   const passCount = tests.filter((t) => t.status === 'pass').length;
   const failCount = tests.filter((t) => t.status === 'fail').length;
@@ -174,88 +256,57 @@ function CurrencyTests() {
     <View style={styles.container}>
       <StatusBar style="light" />
       <Text style={styles.title}>FinJar</Text>
-      <Text style={styles.subtitle}>Test Service de Devises</Text>
+      <Text style={styles.subtitle}>Test AuthService</Text>
 
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-        {/* Demo formatage */}
-        <View style={styles.demoCard}>
-          <Text style={styles.demoTitle}>Demo formatage — {demoAmount}</Text>
-          <View style={styles.demoRow}>
-            {demoCurrencies.map((code) => (
-              <TouchableOpacity
-                key={code}
-                style={[
-                  styles.demoPill,
-                  selectedDemo === code && styles.demoPillActive,
-                ]}
-                onPress={() => {
-                  setSelectedDemo(code);
-                  setCurrency(getCurrencyByCode(code));
-                }}
-              >
-                <Text
-                  style={[
-                    styles.demoPillText,
-                    selectedDemo === code && styles.demoPillTextActive,
-                  ]}
-                >
-                  {code}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.demoAmount}>
-            {formatAmount(demoAmount, selectedDemo)}
-          </Text>
-          <Text style={styles.demoContext}>
-            Context: {ctxFormat(demoAmount)}
-          </Text>
-        </View>
-
-        {/* Tests */}
-        <View style={styles.summary}>
-          <Text
-            style={[
-              styles.summaryText,
-              { color: failCount === 0 ? '#22C55E' : '#EF4444' },
-            ]}
-          >
-            ✓ {passCount} passés   ✗ {failCount} échoués
-          </Text>
-        </View>
-
-        {tests.map((test, index) => (
-          <View
-            key={index}
-            style={[
-              styles.testRow,
-              { borderLeftColor: test.status === 'pass' ? '#22C55E' : '#EF4444' },
-            ]}
-          >
+      {status === 'loading' ? (
+        <ActivityIndicator color="#6366F1" size="large" />
+      ) : (
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+        >
+          <View style={styles.summary}>
             <Text
               style={[
-                styles.testIcon,
-                { color: test.status === 'pass' ? '#22C55E' : '#EF4444' },
+                styles.summaryText,
+                { color: failCount === 0 ? '#22C55E' : '#EF4444' },
               ]}
             >
-              {test.status === 'pass' ? '✓' : '✗'}
+              ✓ {passCount} passés   ✗ {failCount} échoués
             </Text>
-            <View style={styles.testInfo}>
-              <Text style={styles.testName}>{test.name}</Text>
-              <Text style={styles.testDetail}>{test.detail}</Text>
-            </View>
           </View>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
 
-export default function App(): JSX.Element {
-  return (
-    <CurrencyProvider>
-      <CurrencyTests />
-    </CurrencyProvider>
+          {tests.map((test, index) => (
+            <View
+              key={index}
+              style={[
+                styles.testRow,
+                {
+                  borderLeftColor:
+                    test.status === 'pass' ? '#22C55E' : '#EF4444',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.testIcon,
+                  {
+                    color:
+                      test.status === 'pass' ? '#22C55E' : '#EF4444',
+                  },
+                ]}
+              >
+                {test.status === 'pass' ? '✓' : '✗'}
+              </Text>
+              <View style={styles.testInfo}>
+                <Text style={styles.testName}>{test.name}</Text>
+                <Text style={styles.testDetail}>{test.detail}</Text>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -281,52 +332,6 @@ const styles = StyleSheet.create({
   },
   scrollView: { flex: 1 },
   scrollContent: { paddingBottom: 40 },
-  demoCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  demoTitle: {
-    color: '#94A3B8',
-    fontSize: 14,
-    marginBottom: 12,
-  },
-  demoRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-  },
-  demoPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: '#334155',
-  },
-  demoPillActive: {
-    backgroundColor: '#6366F1',
-  },
-  demoPillText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  demoPillTextActive: {
-    color: '#FFFFFF',
-  },
-  demoAmount: {
-    color: '#F8FAFC',
-    fontSize: 28,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  demoContext: {
-    color: '#64748B',
-    fontSize: 14,
-  },
   summary: {
     backgroundColor: '#1E293B',
     borderRadius: 12,
@@ -336,10 +341,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  summaryText: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
+  summaryText: { fontSize: 18, fontWeight: '600' },
   testRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -349,10 +351,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderLeftWidth: 4,
   },
-  testIcon: {
-    fontSize: 20,
-    marginRight: 12,
-  },
+  testIcon: { fontSize: 20, marginRight: 12 },
   testInfo: { flex: 1 },
   testName: {
     color: '#F8FAFC',
@@ -360,8 +359,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 2,
   },
-  testDetail: {
-    color: '#94A3B8',
-    fontSize: 12,
-  },
+  testDetail: { color: '#94A3B8', fontSize: 12 },
 });
