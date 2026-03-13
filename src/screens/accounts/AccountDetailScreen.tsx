@@ -49,8 +49,8 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
   const [showEditModal, setShowEditModal] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
-  const [editIcon, setEditIcon] = useState('wallet');
-  const [editColor, setEditColor] = useState('#6366F1');
+  const [editIcon, setEditIcon] = useState<string>('wallet');
+  const [editColor, setEditColor] = useState<string>('#6366F1');
   const [saving, setSaving] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -60,8 +60,7 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
 
       if (acc) {
         const trans = await getTransactionsByAccountId(acc.id, { limit: 5 });
-        const filtered = trans.filter((t) => !t.parent_transaction_id);
-        setTransactions(filtered);
+        setTransactions(trans);
       }
     } catch (error) {
       console.error('[AccountDetail] Load failed:', error);
@@ -260,7 +259,11 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
               <TouchableOpacity
                 key={t.id}
                 style={s.transItem}
-                onPress={() => navigation.navigate('TransactionDetail', { transactionId: t.id })}
+                onPress={() =>
+                  navigation.navigate('TransactionDetail', {
+                    transactionId: t.parent_transaction_id || t.id,
+                  })
+                }
               >
                 <Ionicons
                   name={t.type === 'income' ? 'arrow-up-circle' : 'arrow-down-circle'}
@@ -269,11 +272,48 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
                   style={s.transIcon}
                 />
                 <View style={s.transInfo}>
-                  <Text style={s.transReason} numberOfLines={1}>{t.reason}</Text>
-                  <Text style={s.transDate}>{formatDate(t.date, 'relative')}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={s.transReason} numberOfLines={1}>
+                      {t.parent_transaction_id
+                        ? t.reason.split(' → ')[0]
+                        : t.reason}
+                    </Text>
+                    {t.is_auto_allocated === 1 ? (
+                      <View
+                        style={{
+                          backgroundColor: 'rgba(99,102,241,0.12)',
+                          paddingHorizontal: 5,
+                          paddingVertical: 1,
+                          borderRadius: 4,
+                          marginLeft: 6,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 9,
+                            color: '#818CF8',
+                            fontWeight: '600',
+                          }}
+                        >
+                          Auto
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={s.transDate}>
+                    {formatDate(t.date, 'relative')}
+                  </Text>
                 </View>
-                <Text style={[s.transAmount, { color: t.type === 'income' ? '#22C55E' : '#EF4444' }]}>
-                  {t.type === 'income' ? '+' : '-'}{formatAmount(t.amount)}
+                <Text
+                  style={[
+                    s.transAmount,
+                    {
+                      color: t.type === 'income' ? '#22C55E' : '#EF4444',
+                    },
+                  ]}
+                >
+                  {t.type === 'income' ? '+' : '-'}
+                  {formatAmount(t.amount)}
                 </Text>
               </TouchableOpacity>
             ))
@@ -316,14 +356,24 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
                   {otherPctAccounts.map((a) => (
                     <TouchableOpacity
                       key={a.id}
-                      style={[s.modalItem, deleteTransferId === a.id && s.modalItemActive]}
+                      style={[
+                        s.modalItem,
+                        deleteTransferId === a.id && s.modalItemActive,
+                      ]}
                       onPress={() => setDeleteTransferId(a.id)}
                     >
-                      <View style={[s.modalItemDot, { backgroundColor: a.color }]} />
+                      <View
+                        style={[s.modalItemDot, { backgroundColor: a.color }]}
+                      />
                       <Text style={s.modalItemName}>{a.name}</Text>
                       <Text style={s.modalItemPct}>{a.percentage}%</Text>
                       {deleteTransferId === a.id ? (
-                        <Ionicons name="checkmark-circle" size={20} color="#6366F1" style={{ marginLeft: 8 }} />
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={20}
+                          color="#6366F1"
+                          style={{ marginLeft: 8 }}
+                        />
                       ) : null}
                     </TouchableOpacity>
                   ))}
@@ -379,7 +429,12 @@ export default function AccountDetailScreen({ route, navigation }: RootScreenPro
               <View style={s.editSection}>
                 <Text style={s.editLabel}>Nom</Text>
                 <View style={s.editInputRow}>
-                  <Ionicons name="create-outline" size={20} color="#64748B" style={{ marginRight: 10 }} />
+                  <Ionicons
+                    name="create-outline"
+                    size={20}
+                    color="#64748B"
+                    style={{ marginRight: 10 }}
+                  />
                   <TextInput
                     style={s.editInput}
                     value={editName}
