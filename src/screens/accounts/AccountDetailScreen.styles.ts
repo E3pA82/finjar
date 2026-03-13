@@ -1,0 +1,378 @@
+import { StyleSheet } from 'react-native';
+
+export default StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  header: {
+    paddingHorizontal: 20,
+    paddingTop: 60,
+    paddingBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#1E293B',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  headerName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#F8FAFC',
+  },
+  headerType: {
+    fontSize: 13,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+  },
+  // Balance card
+  balanceCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  balanceLabel: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 8,
+  },
+  balanceAmount: {
+    fontSize: 34,
+    fontWeight: '700',
+    color: '#F8FAFC',
+    marginBottom: 12,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  badgePct: {
+    backgroundColor: 'rgba(99,102,241,0.15)',
+  },
+  badgeFree: {
+    backgroundColor: 'rgba(100,116,139,0.2)',
+  },
+  badgeText: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 4,
+  },
+  badgeTextPct: {
+    color: '#818CF8',
+  },
+  badgeTextFree: {
+    color: '#94A3B8',
+  },
+  progressSection: {
+    width: '100%',
+    marginTop: 16,
+  },
+  progressBg: {
+    height: 6,
+    backgroundColor: '#334155',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  progressLabel: {
+    fontSize: 12,
+    color: '#94A3B8',
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  // Description
+  descCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  descTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#94A3B8',
+    marginBottom: 8,
+  },
+  descText: {
+    fontSize: 15,
+    color: '#F8FAFC',
+    lineHeight: 22,
+  },
+  descEmpty: {
+    fontSize: 14,
+    color: '#64748B',
+    fontStyle: 'italic',
+  },
+  // Transactions
+  transSection: {
+    backgroundColor: '#1E293B',
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  transSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  transSectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#F8FAFC',
+  },
+  transItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  transIcon: {
+    marginRight: 10,
+  },
+  transInfo: {
+    flex: 1,
+  },
+  transReason: {
+    fontSize: 14,
+    color: '#F8FAFC',
+  },
+  transDate: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  transAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  transEmpty: {
+    color: '#64748B',
+    fontSize: 14,
+    textAlign: 'center',
+    paddingVertical: 16,
+  },
+  // Actions
+  actionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+  },
+  editBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1E293B',
+    borderRadius: 12,
+    paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  editBtnText: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  deleteBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(239,68,68,0.1)',
+    borderRadius: 12,
+    paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.3)',
+  },
+  deleteBtnText: {
+    color: '#EF4444',
+    fontSize: 15,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  // Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#1E293B',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    maxHeight: '80%',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#F8FAFC',
+    marginBottom: 8,
+  },
+  modalDesc: {
+    fontSize: 14,
+    color: '#94A3B8',
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  modalLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#94A3B8',
+    marginBottom: 8,
+    marginTop: 12,
+  },
+  modalItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F172A',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 8,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  modalItemActive: {
+    borderColor: '#6366F1',
+  },
+  modalItemDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 10,
+  },
+  modalItemName: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 14,
+  },
+  modalItemPct: {
+    color: '#94A3B8',
+    fontSize: 13,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#334155',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalCancelText: {
+    color: '#F8FAFC',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  modalDeleteBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#EF4444',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalDeleteText: {
+    color: '#FFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  // Edit modal
+  editScrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+  },
+  editSection: {
+    marginBottom: 16,
+  },
+  editLabel: {
+    color: '#94A3B8',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  editInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F172A',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 14,
+    height: 50,
+  },
+  editInput: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 16,
+    height: '100%',
+  },
+  editTextArea: {
+    backgroundColor: '#0F172A',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#F8FAFC',
+    fontSize: 15,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  editSaveBtn: {
+    flex: 2,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#6366F1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  editSaveText: {
+    color: '#FFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});
