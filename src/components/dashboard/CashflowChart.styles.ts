@@ -15,9 +15,79 @@ export default StyleSheet.create({
     color: '#F8FAFC',
     marginBottom: 16,
   },
-  chartContainer: {
+  chartArea: {
+    position: 'relative',
+    height: 200,
+  },
+  gridLines: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 24,
+    justifyContent: 'space-between',
+  },
+  gridLine: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: -16,
+  },
+  gridLabel: {
+    fontSize: 10,
+    color: '#475569',
+    width: 40,
+    textAlign: 'right',
+    marginRight: 8,
+  },
+  gridDash: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#334155',
+  },
+  barsContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-around',
+    position: 'absolute',
+    left: 50,
+    right: 0,
+    bottom: 24,
+    top: 0,
+    paddingTop: 4,
+  },
+  barGroup: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  barPair: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    flex: 1,
+    gap: 3,
+  },
+  barWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    height: '100%',
+  },
+  bar: {
+    width: '80%',
+    maxWidth: 20,
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+    minWidth: 6,
+  },
+  barIncome: {
+    backgroundColor: '#22C55E',
+  },
+  barExpense: {
+    backgroundColor: '#EF4444',
+  },
+  barLabel: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 6,
+    textAlign: 'center',
   },
   legendRow: {
     flexDirection: 'row',
