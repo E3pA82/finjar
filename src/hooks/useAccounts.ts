@@ -98,5 +98,6 @@ export function useAccounts() {
     deletePercentage,
     deleteUnrelated,
     refresh: refreshAccounts,
+    refreshAll,
   };
 }
