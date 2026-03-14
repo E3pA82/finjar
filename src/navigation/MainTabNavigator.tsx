@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from './types';
 import { colors } from '../theme/colors';
+import { hapticMedium } from '../utils/haptics';
 
 import DashboardScreen from '../screens/dashboard/DashboardScreen';
 import AccountsScreen from '../screens/accounts/AccountsScreen';
@@ -17,7 +18,10 @@ function AddButton({ onPress }: { onPress?: (e: GestureResponderEvent | React.Mo
   return (
     <TouchableOpacity
       style={styles.addButton}
-      onPress={onPress as any}
+      onPress={(e) => {
+        hapticMedium();
+        onPress?.(e);
+      }}
       activeOpacity={0.8}
     >
       <View style={styles.addButtonInner}>
@@ -66,9 +70,7 @@ export default function MainTabNavigator() {
         options={{
           tabBarLabel: '',
           tabBarIcon: () => null,
-          tabBarButton: (props) => (
-            <AddButton onPress={props.onPress} />
-          ),
+          tabBarButton: (props) => <AddButton onPress={props.onPress} />,
         }}
       />
       <Tab.Screen

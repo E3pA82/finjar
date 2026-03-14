@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, StyleSheet, StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +21,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 function LoadingScreen() {
   return (
     <View style={styles.loading}>
+      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
       <ActivityIndicator size="large" color={colors.primary} />
     </View>
   );
@@ -35,6 +36,7 @@ export default function RootNavigator() {
 
   return (
     <NavigationContainer>
+      <StatusBar barStyle="light-content" backgroundColor="#0F172A" translucent={false} />
       {isAuthenticated ? (
         <Stack.Navigator
           id="RootNavigator"
@@ -44,6 +46,7 @@ export default function RootNavigator() {
             headerTitleStyle: { fontWeight: '600' },
             contentStyle: { backgroundColor: '#0F172A' },
             animation: 'slide_from_right',
+            headerShadowVisible: false,
           }}
         >
           <Stack.Screen
@@ -54,37 +57,37 @@ export default function RootNavigator() {
           <Stack.Screen
             name="AccountDetail"
             component={AccountDetailScreen}
-            options={{ title: 'Détail du compte', presentation: 'card' }}
+            options={{ headerShown: false, animation: 'slide_from_right' }}
           />
           <Stack.Screen
             name="CreateAccount"
             component={CreateAccountScreen}
-            options={{ title: 'Nouveau compte', presentation: 'modal' }}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
           />
           <Stack.Screen
             name="EditAccount"
             component={AccountDetailScreen}
-            options={{ title: 'Modifier le compte', presentation: 'modal' }}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
           />
           <Stack.Screen
             name="TransactionDetail"
             component={TransactionDetailScreen}
-            options={{ title: 'Détail transaction', presentation: 'card' }}
+            options={{ headerShown: false, animation: 'slide_from_right' }}
           />
           <Stack.Screen
             name="EditTransaction"
             component={EditTransactionScreen}
-            options={{ title: 'Modifier transaction', presentation: 'modal' }}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
           />
           <Stack.Screen
             name="SelectCurrency"
             component={SelectCurrencyScreen}
-            options={{ title: 'Devise', presentation: 'modal' }}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
           />
           <Stack.Screen
             name="ChangePassword"
             component={ChangePasswordScreen}
-            options={{ title: 'Mot de passe', presentation: 'modal' }}
+            options={{ headerShown: false, animation: 'slide_from_bottom' }}
           />
         </Stack.Navigator>
       ) : (
