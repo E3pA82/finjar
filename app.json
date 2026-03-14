@@ -13,7 +13,7 @@
     },
     "ios": {
       "supportsTablet": false,
-      "statusBarStyle": "light"
+      "bundleIdentifier": "com.finjar.app"
     },
     "android": {
       "package": "com.finjar.app",
@@ -21,9 +21,11 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F172A"
       },
-      "statusBar": {
-        "barStyle": "light-content",
-        "backgroundColor": "#0F172A"
+      "permissions": []
+    },
+    "extra": {
+      "eas": {
+        "projectId": ""
       }
     }
   }
