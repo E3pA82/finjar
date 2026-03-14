@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Account } from '../../types/account';
 import { useCurrency } from '../../context/CurrencyContext';
@@ -99,19 +99,33 @@ export default function AccountPicker({
               </TouchableOpacity>
             </View>
 
-            {pctAccounts.length > 0 ? (
-              <>
-                <Text style={s.sectionLabel}>Comptes à pourcentage</Text>
-                {pctAccounts.map(renderItem)}
-              </>
-            ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 20 }}
+            >
+              {pctAccounts.length > 0 ? (
+                <>
+                  <Text style={s.sectionLabel}>Comptes à pourcentage</Text>
+                  {pctAccounts.map(renderItem)}
+                </>
+              ) : null}
 
-            {freeAccounts.length > 0 ? (
-              <>
-                <Text style={s.sectionLabel}>Comptes libres</Text>
-                {freeAccounts.map(renderItem)}
-              </>
-            ) : null}
+              {freeAccounts.length > 0 ? (
+                <>
+                  <Text style={s.sectionLabel}>Comptes libres</Text>
+                  {freeAccounts.map(renderItem)}
+                </>
+              ) : null}
+
+              {pctAccounts.length === 0 && freeAccounts.length === 0 ? (
+                <View style={{ alignItems: 'center', paddingVertical: 30 }}>
+                  <Ionicons name="wallet-outline" size={36} color="#334155" />
+                  <Text style={{ color: '#64748B', fontSize: 14, marginTop: 8 }}>
+                    Aucun compte disponible
+                  </Text>
+                </View>
+              ) : null}
+            </ScrollView>
           </View>
         </View>
       </Modal>
